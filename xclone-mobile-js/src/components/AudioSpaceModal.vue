@@ -833,6 +833,10 @@ const finishPrejoin = (join) => {
 
 // Computed
 const isHost = computed(() => props.currentUser && props.space && String(props.currentUser.id) === String(props.space.host_user_id));
+const isRecordEnabled = computed(() => {
+  const v = props.space?.is_record_enabled;
+  return v === true || v === 1 || v === '1' || v === 'true';
+});
 const participantCount = computed(() => 1 + remoteParticipants.value.length);
 const sortedRemoteParticipants = computed(() => {
    return [...remoteParticipants.value].sort((a, b) => {
@@ -872,7 +876,15 @@ const setRemoteScreen = (el, id) => {
 // Joiner-offers protocol: newcomer fetches the roster and sends an offer to
 // each existing member over the `space:signal` socket relay; members answer.
 // ICE trickles peer-to-peer through the same relay.
-const ICE_CONFIG = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+const ICE_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' }
+  ]
+};
 const peerConnections = {};    // userId -> RTCPeerConnection
 const remoteMediaStreams = {}; // userId -> MediaStream (camera + mic)
 const remoteScreenStreams = {}; // userId -> MediaStream (screen share)
@@ -910,9 +922,11 @@ const kindOfTrack = (t) => {
 };
 
 const attachLocalTracks = (pc) => {
-  const stream = localStream.value || screenStream;
   allLocalTracks().forEach(t => {
     const kind = kindOfTrack(t);
+    const ownerStream = (screenStream && screenStream.getVideoTracks().includes(t))
+      ? screenStream
+      : (localStream.value || undefined);
     const tagged = pc.getSenders().find(s => s._nexfiKind === kind);
     if (tagged) {
       if (tagged.track !== t) { try { tagged.replaceTrack(t); } catch (_) { /* non-fatal */ } }
@@ -924,7 +938,7 @@ const attachLocalTracks = (pc) => {
       return;
     }
     try {
-      const sender = pc.addTrack(t, stream || undefined);
+      const sender = ownerStream ? pc.addTrack(t, ownerStream) : pc.addTrack(t);
       sender._nexfiKind = kind;
     } catch (_) { /* non-fatal */ }
   });
@@ -1201,6 +1215,14 @@ const handleSpaceSignal = async (e) => {
     if (d.kind === 'offer') {
       const pc = createPeer(fromId);
       attachLocalTracks(pc);
+      if (pc.signalingState !== 'stable') {
+        const isPolite = String(props.currentUser?.id || '') < String(fromId);
+        if (isPolite) {
+          try { await pc.setLocalDescription({ type: 'rollback' }); } catch (_) {}
+        } else {
+          return; // Ignore colliding offer as the impolite peer
+        }
+      }
       await pc.setRemoteDescription(new RTCSessionDescription(d.payload.sdp));
       await flushPendingIce(fromId);
       const answer = await pc.createAnswer();
@@ -1266,6 +1288,7 @@ const ensureLocalAudio = async () => {
     localStream.value = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     localStream.value.getAudioTracks().forEach(t => { t.enabled = !isMuted.value; });
     setupAudioAnalysis(localStream.value);
+    if (compAudioCtx && compDest) mixStreamIntoRecording(localStream.value);
   }
   return localStream.value;
 };
@@ -1921,11 +1944,22 @@ const handleSpaceEnded = (e) => {
 
 const handleParticipantJoined = (e) => {
   if (String(e.detail.space_id) === String(props.space?.id)) {
-    if (String(e.detail.user_id) !== String(props.currentUser?.id)) {
-       console.log('New participant joined:', e.detail.user_id);
-       // Pull the roster so the tile has profile info; their offer
-       // arrives via space:signal and builds the peer connection.
+    const newcomerId = String(e.detail.user_id);
+    if (newcomerId !== String(props.currentUser?.id)) {
+       console.log('New participant joined:', newcomerId);
        refreshRoster();
+       setTimeout(async () => {
+         const pc = peerConnections[newcomerId];
+         if (!pc || pc.connectionState === 'new' || pc.connectionState === 'disconnected') {
+           try {
+             const peer = createPeer(newcomerId);
+             attachLocalTracks(peer);
+             const offer = await peer.createOffer();
+             await peer.setLocalDescription(offer);
+             meshSend(newcomerId, 'offer', { sdp: peer.localDescription });
+           } catch (_) {}
+         }
+       }, 1500);
     }
   }
 };
@@ -1945,8 +1979,15 @@ const handleStateUpdated = (e) => {
     const p = remoteParticipants.value.find(p => String(p.id) === String(user_id));
     if (p) {
       if (state.is_muted !== undefined) p.isMuted = state.is_muted;
-      if (state.is_video_on !== undefined) p.isVideoOn = state.is_video_on;
+      if (state.is_video_on !== undefined) {
+        p.isVideoOn = state.is_video_on;
+        if (state.is_video_on) attachRemoteVideo(user_id);
+      }
       if (state.hand_raised !== undefined) p.handRaised = state.hand_raised;
+      if (state.is_screen_sharing !== undefined) {
+        remoteScreenOn.value = { ...remoteScreenOn.value, [user_id]: !!state.is_screen_sharing };
+        if (state.is_screen_sharing) attachRemoteScreen(user_id);
+      }
     } else {
        // Participant might be new, fetch details or add placeholder
        remoteParticipants.value.push({
@@ -1959,6 +2000,11 @@ const handleStateUpdated = (e) => {
            handRaised: state.hand_raised ?? false,
            isSpeaking: false
        });
+       if (state.is_video_on) attachRemoteVideo(user_id);
+       if (state.is_screen_sharing) {
+         remoteScreenOn.value = { ...remoteScreenOn.value, [user_id]: true };
+         attachRemoteScreen(user_id);
+       }
     }
   }
 };
@@ -2096,7 +2142,7 @@ const enterRoom = async () => {
     await joinRoomApi();
     await joinMesh();
     startBwWatch();
-    if (isHost.value && props.space?.is_record_enabled) startRecording();
+    if (isHost.value && isRecordEnabled.value) startRecording();
   }
   roomActive.value = true;
   pokeControls();
@@ -2125,6 +2171,7 @@ const exitRoom = () => {
     try { mediaRecorder.value.stop(); } catch (_) { /* non-fatal */ }
   }
   isRecording.value = false;
+  stopComposite();
   leaveMesh();
   stopTracks();
   if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
@@ -2220,7 +2267,7 @@ const handleRecordingState = (e) => {
 const stopComposite = () => {
   if (compRaf) { cancelAnimationFrame(compRaf); compRaf = 0; }
   if (compAudioCtx && compAudioCtx.state !== 'closed') {
-    compAudioCtx.close().catch(() => {});
+    try { compAudioCtx.close(); } catch (_) {}
     compAudioCtx = null;
   }
   compDest = null;
@@ -2232,13 +2279,36 @@ const stopComposite = () => {
 // labeled placeholders where video is off) plus mixed audio from all peers.
 const buildCompositeStream = () => {
   try {
+    stopComposite();
+
     compCanvas = document.createElement('canvas');
     compCanvas.width = 1280;
     compCanvas.height = 720;
     compCtx2d = compCanvas.getContext('2d');
 
     compAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (compAudioCtx.state === 'suspended') {
+      try { compAudioCtx.resume(); } catch (_) {}
+    }
     compDest = compAudioCtx.createMediaStreamDestination();
+
+    // Continuous clocking oscillator (gain 0.0001, completely inaudible).
+    // CRITICAL: Chrome's MediaRecorder stalls completely (0 chunks emitted) when recording
+    // a canvas capture stream combined with an AudioContext destination that has no active
+    // sound generator. Unconditionally connecting this oscillator ensures AudioContext
+    // produces continuous clock frames, allowing MediaRecorder to record properly even when
+    // users are muted or silent!
+    try {
+      const osc = compAudioCtx.createOscillator();
+      const silentGain = compAudioCtx.createGain();
+      silentGain.gain.value = 0.0001;
+      osc.connect(silentGain);
+      silentGain.connect(compDest);
+      osc.start();
+    } catch (e) {
+      console.warn('Silent tone setup failed:', e);
+    }
+
     mixStreamIntoRecording(localStream.value);
     Object.values(remoteMediaStreams).forEach(mixStreamIntoRecording);
 
@@ -2258,8 +2328,15 @@ const buildCompositeStream = () => {
       return remoteScreenRefs[t.id];
     };
 
-    const draw = () => {
+    let lastDraw = 0;
+    const FRAME_INTERVAL = 1000 / 20; // 20 FPS (50ms) to cap CPU/GPU and prevent page timeouts
+
+    const draw = (timestamp) => {
       if (!compCanvas) return;
+      compRaf = requestAnimationFrame(draw);
+      if (timestamp && (timestamp - lastDraw < FRAME_INTERVAL)) return;
+      lastDraw = timestamp || performance.now();
+
       const ctx = compCtx2d;
       const W = compCanvas.width, H = compCanvas.height;
       ctx.fillStyle = '#0d1117';
@@ -2301,23 +2378,10 @@ const buildCompositeStream = () => {
         ctx.textAlign = 'left';
         ctx.fillText(String(t.label || '').slice(0, 28), x + 10, y + ch - 13);
       });
-      compRaf = requestAnimationFrame(draw);
     };
     draw();
 
-    // Guarantee valid audio track in destination so recorder encodes audio track
-    if (compDest.stream.getAudioTracks().length === 0 && compAudioCtx) {
-      try {
-        const osc = compAudioCtx.createOscillator();
-        const silent = compAudioCtx.createGain();
-        silent.gain.value = 0.001; // nearly silent baseline to keep track active
-        osc.connect(silent);
-        silent.connect(compDest);
-        osc.start();
-      } catch (_) {}
-    }
-
-    const out = compCanvas.captureStream(30);
+    const out = compCanvas.captureStream(20);
     compDest.stream.getAudioTracks().forEach(t => out.addTrack(t));
     return out;
   } catch (err) {
@@ -2327,130 +2391,177 @@ const buildCompositeStream = () => {
   }
 };
 
-const toggleRecording = () => {
-  if (isRecording.value) {
-    if (mediaRecorder.value && mediaRecorder.value.state !== 'inactive') {
-      try {
-        mediaRecorder.value.stop();
-      } catch (_) {}
+// ── Recording: chunks stream to the backend while the meeting runs ──────────
+// Every ~5s the recorded data is appended to a file on the server, so closing
+// the tab, minimizing, or losing internet only loses the last few seconds.
+const isSavingRecording = ref(false);
+let recSession = 0;        // unique per Record press -> its own server file
+let recSpaceId = null;     // room being recorded (props.space may change later)
+let recUserId = null;
+let recPending = [];       // blobs not yet acknowledged by the server
+let recSentBytes = 0;      // bytes the server has confirmed
+let recUploadChain = Promise.resolve();
+let recFlushTimer = null;
+let recWatchdog = null;
+let recGotData = false;
+let recUsingFallback = false;
+let recWarned = false;
+
+const flushRecording = () => {
+  recUploadChain = recUploadChain.then(async () => {
+    if (!recPending.length || !recSpaceId) return;
+    const parts = recPending.splice(0, recPending.length);
+    const blob = new Blob(parts, { type: 'video/webm' });
+    const fd = new FormData();
+    fd.append('file', blob, 'chunk.webm');
+    fd.append('user_id', String(recUserId ?? ''));
+    fd.append('session', String(recSession));
+    fd.append('offset', String(recSentBytes));
+    try {
+      const res = await axios.post(`${API_URL}/api/audio-spaces/${recSpaceId}/recording-chunk`, fd, { timeout: 60000 });
+      if (res.data?.success) {
+        recSentBytes = res.data.size;
+      } else {
+        recPending.unshift(...parts);
+      }
+    } catch (err) {
+      // Offline / server hiccup: keep the data and retry on the next flush
+      const srvSize = err?.response?.data?.size;
+      if (err?.response?.status === 409 && typeof srvSize === 'number') recSentBytes = srvSize;
+      recPending.unshift(...parts);
+      console.warn('Recording chunk upload failed, will retry:', err?.message || err);
     }
-    isRecording.value = false;
-    announceRecording(false);
-  } else {
-    startRecording();
-  }
+  });
+  return recUploadChain;
 };
 
-const isSavingRecording = ref(false);
+const beginRecorder = (recStream) => {
+  const candidates = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  let mimeType = '';
+  for (const cand of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(cand)) { mimeType = cand; break; }
+  }
+  const rec = new MediaRecorder(recStream, mimeType ? { mimeType } : {});
+  rec.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) { recGotData = true; recPending.push(ev.data); }
+  };
+  rec.onerror = (ev) => console.error('MediaRecorder error:', ev?.error || ev);
+  rec.onstop = () => {
+    if (recFlushTimer) { clearInterval(recFlushTimer); recFlushTimer = null; }
+    if (recWatchdog) { clearTimeout(recWatchdog); recWatchdog = null; }
+    stopComposite();
+    flushRecording();
+    if (!recUsingFallback) announceRecording(false);
+  };
+  mediaRecorder.value = rec;
+  rec.start(1000);
+  return rec;
+};
 
-const startRecording = () => {
+const startRecording = async () => {
   if (isRecording.value) return;
-  const recStream = buildCompositeStream() || localStream.value;
-  if (!recStream) return;
+  if (typeof MediaRecorder === 'undefined') {
+    showNetToast('Recording is not supported in this browser');
+    return;
+  }
+  recSpaceId = props.space?.id;
+  recUserId = props.currentUser?.id;
+  if (!recSpaceId) return;
+
+  recSession = Date.now();
+  recPending = [];
+  recSentBytes = 0;
+  recGotData = false;
+  recUsingFallback = false;
+  recWarned = false;
+
   try {
-    recordedChunks.length = 0;
-    let mimeType = '';
-    const candidates = [
-      'video/webm;codecs=vp8,opus',
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=h264,opus',
-      'video/webm',
-      'video/mp4'
-    ];
-    for (const cand of candidates) {
-      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(cand)) {
-        mimeType = cand;
-        break;
-      }
+    const composite = buildCompositeStream();
+    const recStream = composite || localStream.value;
+    if (!recStream) { showNetToast('Recording could not start: no mic/camera stream yet'); return; }
+    // Browsers start AudioContexts suspended; a suspended mixer yields an
+    // empty (header-only) recording.
+    if (compAudioCtx && compAudioCtx.state === 'suspended') {
+      try { await compAudioCtx.resume(); } catch (_) { /* non-fatal */ }
     }
-    const options = mimeType ? { mimeType } : {};
-    mediaRecorder.value = new MediaRecorder(recStream, options);
-    mediaRecorder.value.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0) {
-        recordedChunks.push(e.data);
-      }
-    };
-    mediaRecorder.value.onstop = () => {
-      stopComposite();
-      uploadRecording();
-    };
-    // Force browser to deliver chunks every 1 second
-    mediaRecorder.value.start(1000);
+    beginRecorder(recStream);
     isRecording.value = true;
     announceRecording(true);
+    recFlushTimer = setInterval(flushRecording, 5000);
+
+    // Watchdog: if the mixed stream produced nothing, retry on the raw stream.
+    recWatchdog = setTimeout(() => {
+      if (recGotData || !isRecording.value) return;
+      console.warn('Composite recording produced no data - falling back to raw stream');
+      if (localStream.value && composite) {
+        recUsingFallback = true;
+        try { if (mediaRecorder.value && mediaRecorder.value.state !== 'inactive') mediaRecorder.value.stop(); } catch (_) { /* non-fatal */ }
+        try {
+          beginRecorder(localStream.value);
+          recWatchdog = setTimeout(() => {
+            if (!recGotData && !recWarned) {
+              recWarned = true;
+              showNetToast('Recording is not capturing any data - check mic/camera permission');
+            }
+          }, 5000);
+        } catch (err) {
+          console.error('Fallback recording failed:', err);
+          isRecording.value = false;
+          showNetToast('Recording failed to start');
+        }
+      } else if (!recWarned) {
+        recWarned = true;
+        showNetToast('Recording is not capturing any data - check mic/camera permission');
+      }
+    }, 5000);
   } catch (err) {
     console.error('Failed to start recording:', err);
     stopComposite();
+    isRecording.value = false;
+    showNetToast('Recording failed to start');
   }
 };
 
-const uploadRecording = async () => {
-    announceRecording(false);
-    if (recordedChunks.length === 0) return;
-    isSavingRecording.value = true;
-    const mime = (mediaRecorder.value && mediaRecorder.value.mimeType) || 'video/webm';
-    const blob = new Blob(recordedChunks, { type: mime });
-    const formData = new FormData();
-    formData.append('file', blob, 'meeting_recording.webm');
-    try {
-        await axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/recording`, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        console.log('Recording uploaded successfully for space:', props.space.id);
-    } catch (err) {
-        console.error('Failed to upload recording:', err);
-    } finally {
-        isSavingRecording.value = false;
-    }
-};
-
+// Stop recording and wait (max 20s) until the last chunk reached the server.
 const stopAndUploadRecording = () => {
   return new Promise((resolve) => {
-    let done = false;
+    const rec = mediaRecorder.value;
+    let finished = false;
     const finish = () => {
-      if (!done) {
-        done = true;
-        isRecording.value = false;
-        isSavingRecording.value = false;
-        resolve();
-      }
+      if (finished) return;
+      finished = true;
+      isRecording.value = false;
+      isSavingRecording.value = false;
+      resolve();
     };
+    const cap = setTimeout(finish, 20000);
+    const settle = () => { recUploadChain.then(() => { clearTimeout(cap); finish(); }); };
 
-    // 5-second safety timer so the UI NEVER hangs forever
-    const timer = setTimeout(() => {
-      console.warn('stopAndUploadRecording safety timeout triggered');
-      stopComposite();
-      finish();
-    }, 5000);
-
-    if (!mediaRecorder.value || mediaRecorder.value.state === 'inactive') {
-      clearTimeout(timer);
-      finish();
+    if (!rec || rec.state === 'inactive') {
+      flushRecording();
+      settle();
       return;
     }
-
-    mediaRecorder.value.onstop = async () => {
-      clearTimeout(timer);
-      stopComposite();
-      try {
-        await uploadRecording();
-      } catch (err) {
-        console.error('Upload error in onstop:', err);
-      }
-      finish();
-    };
-
+    rec.addEventListener('stop', () => settle(), { once: true });
     try {
-      if (mediaRecorder.value.state === 'recording') {
-        try { mediaRecorder.value.requestData(); } catch (_) {}
-      }
-      mediaRecorder.value.stop();
-    } catch (e) {
-      console.warn('mediaRecorder stop error:', e);
-      clearTimeout(timer);
-      finish();
+      if (rec.state === 'recording') { try { rec.requestData(); } catch (_) { /* non-fatal */ } }
+      rec.stop();
+    } catch (err) {
+      console.warn('mediaRecorder stop error:', err);
+      flushRecording();
+      settle();
     }
   });
+};
+
+const toggleRecording = async () => {
+  if (isRecording.value) {
+    isSavingRecording.value = true;
+    await stopAndUploadRecording();
+    announceRecording(false);
+  } else {
+    await startRecording();
+  }
 };
 
 const stopTracks = () => {
@@ -2520,7 +2631,15 @@ const getAvatarUrl = (path) => {
 
 const closeModal = () => emit('close');
 const minimize = () => emit('minimize');
-const confirmLeave = () => { if (confirm('Leave this call?')) markLeftAndLeave(); };
+const confirmLeave = async () => {
+  if (confirm('Leave this call?')) {
+    if (isRecording.value) {
+      isSavingRecording.value = true;
+      try { await stopAndUploadRecording(); } catch (_) {}
+    }
+    markLeftAndLeave();
+  }
+};
 
 const toggleMic = async () => {
     // If we don't have a stream yet, get one
@@ -2564,7 +2683,7 @@ const toggleCamera = async () => {
         if (localVideo.value) localVideo.value.srcObject = localStream.value;
         isVideoOn.value = true;
 
-        if (props.space?.host_user_id === props.currentUser?.id && !isRecording.value && props.space?.is_record_enabled) {
+        if (props.space?.host_user_id === props.currentUser?.id && !isRecording.value && isRecordEnabled.value) {
             startRecording();
         }
       } else {

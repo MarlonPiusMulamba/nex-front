@@ -495,7 +495,7 @@ const showMeetingForm   = ref(false);
 const meetingTitle      = ref('');
 const meetingVisibility = ref('unlisted');
 const meetingLocked     = ref(false);
-const meetingRecord     = ref(false);
+const meetingRecord     = ref(true);
 const creating          = ref(false);
 
 // ── My Spaces & History ──────────────────────────────
