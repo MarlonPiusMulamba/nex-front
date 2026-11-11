@@ -31,9 +31,9 @@ class SocketService {
             reconnectionDelayMax: 10000,      // Cap at 10s between attempts
             randomizationFactor: 0.3,         // Add jitter to avoid thundering herd
             timeout: 20000,                   // 20s connection timeout
-            // Tune ping to detect dead Render connections faster (default is 25s/5s)
-            pingInterval: 20000,              // Ping server every 20s
-            pingTimeout: 15000,               // Declare dead after 15s no pong
+            // Ping settings tuned for video streaming & network congestion resilience
+            pingInterval: 25000,              // Ping server every 25s
+            pingTimeout: 45000,               // Allow up to 45s so video uplink spikes do not cause false disconnects
         });
 
         this.socket.on('connect', () => {

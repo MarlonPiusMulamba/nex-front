@@ -21,6 +21,26 @@
              <span class="badge-count">{{ pendingRequests.length }}</span>
           </ion-button>
           
+          <!-- Focus Lounge / Lofi Radio -->
+          <button class="vibe-pill-btn" :class="{ 'vibe-on': isVibePlaying }" @click="showVibeModal = !showVibeModal" title="Focus Lounge & Lofi Radio">
+            <span class="vibe-icon">{{ currentVibe.icon }}</span>
+            <span class="vibe-name">{{ isVibePlaying ? currentVibe.name : 'Focus Lounge' }}</span>
+            <span class="vibe-mini-bars" v-if="isVibePlaying">
+              <i></i><i></i><i></i>
+            </span>
+          </button>
+
+          <!-- Spin the Wheel / Next Speaker Icebreaker -->
+          <ion-button fill="clear" @click="pickRandomSpeaker" title="Spin the Wheel: Pick Next Speaker">
+            <ion-icon :icon="diceOutline"></ion-icon>
+          </ion-button>
+
+          <!-- Shared Live Notes -->
+          <ion-button fill="clear" @click="toggleSidebar('notes')" :class="{ 'active-btn': activeSidebar === 'notes' }" title="Live Shared Notes">
+            <ion-icon :icon="documentTextOutline"></ion-icon>
+            <div v-if="notesSynced" class="notes-synced-dot"></div>
+          </ion-button>
+
           <!-- Sidebar Toggles -->
           <ion-button fill="clear" @click="toggleSidebar('participants')" :class="{ 'active-btn': activeSidebar === 'participants' }">
             <ion-icon :icon="peopleOutline"></ion-icon>
@@ -172,12 +192,17 @@
         <!-- Video Grid -->
         <div class="meeting-viewport" :class="[gridClass, { 'sidebar-open': activeSidebar }]">
           
-          <!-- Floating Reactions -->
+          <!-- Floating Reactions Stream -->
           <div class="floating-reactions">
             <transition-group name="float-up">
-              <div v-for="r in activeReactions" :key="r.id" class="floating-emoji" :style="{ left: r.left + '%' }">
+              <div
+                v-for="r in activeReactions"
+                :key="r.id"
+                class="floating-emoji"
+                :style="{ left: r.left + '%', fontSize: (r.size || 36) + 'px' }"
+              >
                 {{ r.emoji }}
-                <span class="reactor-name">{{ r.username }}</span>
+                <span class="reactor-name" v-if="r.isLead">{{ r.username }}</span>
               </div>
             </transition-group>
           </div>
@@ -186,8 +211,14 @@
           <div class="participant-tile local" :class="{ 'is-speaking': isSpeaking }">
             <div class="video-wrapper">
                <video ref="localVideo" autoplay playsinline muted v-show="isVideoOn"></video>
-               <div class="avatar-fallback" v-if="!isVideoOn">
-                 <img :src="getAvatarUrl(currentUser?.profile_pic)" />
+               <div class="avatar-fallback" :class="{ 'is-speaking': isSpeaking }" v-if="!isVideoOn">
+                 <div class="avatar-pulse-ring" v-if="isSpeaking"></div>
+                 <div class="avatar-img-wrap">
+                   <img :src="getAvatarUrl(currentUser?.profile_pic)" />
+                   <div class="audio-waves" v-if="isSpeaking">
+                     <span></span><span></span><span></span>
+                   </div>
+                 </div>
                </div>
                
                <div class="tile-overlays">
@@ -213,8 +244,14 @@
             <div class="video-wrapper">
                <video :ref="el => setRemoteVideo(el, p.id)" autoplay playsinline v-show="p.isVideoOn && !remoteScreenOn[p.id]"></video>
                <video :ref="el => setRemoteScreen(el, p.id)" autoplay playsinline v-show="remoteScreenOn[p.id]" class="screen-share-video"></video>
-               <div class="avatar-fallback" v-if="!p.isVideoOn && !remoteScreenOn[p.id]">
-                 <img :src="getAvatarUrl(p.profile_pic)" />
+               <div class="avatar-fallback" :class="{ 'is-speaking': p.isSpeaking }" v-if="!p.isVideoOn && !remoteScreenOn[p.id]">
+                 <div class="avatar-pulse-ring" v-if="p.isSpeaking"></div>
+                 <div class="avatar-img-wrap">
+                   <img :src="getAvatarUrl(p.profile_pic)" />
+                   <div class="audio-waves" v-if="p.isSpeaking">
+                     <span></span><span></span><span></span>
+                   </div>
+                 </div>
                </div>
                <div v-if="remoteScreenOn[p.id]" class="sharing-label">
                  <ion-icon :icon="desktopOutline"></ion-icon> {{ p.first_name || p.username }}'s screen
@@ -369,6 +406,33 @@
                <div class="attend-sub">{{ t.sessions }} session{{ t.sessions === 1 ? '' : 's' }} · {{ fmtDur(t.seconds) }}</div>
              </div>
           </div>
+
+          <!-- Collaborative Live Notes -->
+          <div class="sidebar-body notes-sidebar" v-if="activeSidebar === 'notes'">
+            <div class="notes-header">
+              <div class="notes-badge">
+                <ion-icon :icon="documentTextOutline"></ion-icon>
+                <span>LIVE CO-NOTE</span>
+              </div>
+              <div class="notes-actions">
+                <button class="notes-action-btn" @click="copyNotes" title="Copy to clipboard">
+                  <ion-icon :icon="copyOutline"></ion-icon> {{ copyStatus || 'Copy' }}
+                </button>
+                <button class="notes-action-btn danger" @click="clearNotes" title="Clear notes">
+                  Clear
+                </button>
+              </div>
+            </div>
+            <textarea
+              v-model="meetingNotes"
+              @input="onNotesInput"
+              class="notes-textarea"
+              placeholder="Drop shared notes, action items, meeting links, or decisions here...&#10;&#10;• Key decisions&#10;• @Who does what&#10;• Links & Resources"
+            ></textarea>
+            <div class="notes-synced-status">
+              <span class="sync-dot"></span> {{ notesSynced ? 'Synced with everyone ✓' : 'Real-time collaborative notes' }}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -397,16 +461,47 @@
               <ion-icon :icon="bwMode === 'audio' ? leafOutline : wifiOutline"></ion-icon>
             </button>
             
+            <!-- Gen-Z Vibes & Soundboard -->
             <div class="reactions-container">
-              <button class="ctrl-btn" @click="showReactions = !showReactions" title="Send reaction">
-                <ion-icon :icon="happyOutline"></ion-icon>
+              <button class="ctrl-btn" :class="{ 'active-share': showReactions }" @click="showReactions = !showReactions" title="Vibes & Soundboard">
+                <span class="ctrl-emoji-icon">🔥</span>
               </button>
-              <div class="reactions-popup" v-if="showReactions">
-                <button v-for="emoji in ['👍', '❤️', '😂', '🔥', '👏', '😮', '🎉', '🙌']" :key="emoji" @click="sendReaction(emoji)" class="reaction-btn">
-                  {{ emoji }}
-                </button>
+              <div class="reactions-popup genz-popup" v-if="showReactions">
+                <div class="popup-section-header">
+                  <span>REACTION FLOOD</span>
+                  <span class="popup-sub">Tap to flood screen</span>
+                </div>
+                <div class="emoji-row">
+                  <button v-for="emoji in ['🔥', '💀', '🚀', '❤️', '👏', '💯', '🧢', '🤯']" :key="emoji" @click="sendReaction(emoji)" class="reaction-btn">
+                    {{ emoji }}
+                  </button>
+                </div>
+                <div class="popup-divider"></div>
+                <div class="popup-section-header">
+                  <span>GEN-Z SOUNDBOARD</span>
+                  <span class="sfx-vol-badge">{{ Math.round(soundFxVolume * 100) }}%</span>
+                </div>
+                <div class="soundboard-grid">
+                  <button class="sfx-btn" @click="triggerSoundFx('airhorn')">🎺 Airhorn</button>
+                  <button class="sfx-btn" @click="triggerSoundFx('applause')">👏 Applause</button>
+                  <button class="sfx-btn" @click="triggerSoundFx('rimshot')">🥁 Drumroll</button>
+                  <button class="sfx-btn" @click="triggerSoundFx('bruh')">🗿 Bruh</button>
+                  <button class="sfx-btn" @click="triggerSoundFx('crickets')">🦗 Crickets</button>
+                  <button class="sfx-btn" @click="triggerSoundFx('ding')">🔔 Ding</button>
+                </div>
               </div>
             </div>
+            
+            <!-- Quick 30-sec Highlight Clip -->
+            <button
+              v-if="isRecording"
+              class="ctrl-btn labeled-btn clip-btn"
+              @click="saveClip"
+              title="Save last 30 seconds as highlight video"
+            >
+              <span class="clip-icon">✂️</span>
+              <span class="ctrl-label">Clip 30s</span>
+            </button>
             
             <!-- Host Record Button -->
             <button
@@ -515,6 +610,87 @@
         </div>
       </div>
 
+      <!-- Focus Lounge / Lofi Radio Modal -->
+      <div v-if="showVibeModal" class="vibe-modal-overlay" @click="showVibeModal = false">
+        <div class="vibe-modal-card" @click.stop>
+          <div class="vibe-modal-header">
+            <div class="vibe-modal-title">
+              <span class="vibe-modal-badge">🎧 FOCUS LOUNGE</span>
+              <h3>Room Ambience & Lofi Radio</h3>
+            </div>
+            <button class="vibe-close-btn" @click="showVibeModal = false">✕</button>
+          </div>
+          <p class="vibe-desc">Play chill study beats or relaxing ambient noise in the background for everyone in the call.</p>
+          
+          <div class="vibe-track-list">
+            <button
+              v-for="track in vibeTracks"
+              :key="track.id"
+              class="vibe-track-btn"
+              :class="{ 'vibe-selected': currentVibe.id === track.id, 'vibe-playing': currentVibe.id === track.id && isVibePlaying }"
+              @click="selectVibeTrack(track)"
+            >
+              <span class="track-icon">{{ track.icon }}</span>
+              <div class="track-meta">
+                <span class="track-name">{{ track.name }}</span>
+                <span class="track-sub">{{ track.desc }}</span>
+              </div>
+              <span class="track-status-pill">
+                {{ currentVibe.id === track.id && isVibePlaying ? 'PLAYING' : 'SELECT' }}
+              </span>
+            </button>
+          </div>
+
+          <div class="vibe-controls-row">
+            <button class="vibe-toggle-play-btn" :class="{ 'btn-playing': isVibePlaying }" @click="toggleVibePlay">
+              {{ isVibePlaying ? '⏸ Pause Ambience' : '▶ Play Ambience' }}
+            </button>
+            <div class="vibe-volume-wrap">
+              <span>🔊</span>
+              <input type="range" min="0" max="1" step="0.05" v-model.number="vibeVolume" @input="updateVibeVolume" class="vibe-slider" />
+              <span>{{ Math.round(vibeVolume * 100) }}%</span>
+            </div>
+          </div>
+
+          <div v-if="isHost" class="vibe-broadcast-row">
+            <label class="vibe-broadcast-label">
+              <input type="checkbox" v-model="broadcastVibeToRoom" @change="syncVibeWithRoom" />
+              <span>Broadcast ambience to all participants in this room</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Spin the Wheel / Speaker Roulette Modal -->
+      <div v-if="showSpeakerRoulette" class="roulette-overlay" @click="showSpeakerRoulette = false">
+        <div class="roulette-card" @click.stop>
+          <div class="roulette-header">
+            <span class="roulette-badge">🎲 NEXT SPEAKER PICKER</span>
+            <button class="vibe-close-btn" @click="showSpeakerRoulette = false">✕</button>
+          </div>
+          
+          <div class="roulette-content">
+            <div class="roulette-stage">
+              <div class="roulette-avatar-glow" :class="{ 'rolling': rouletteRolling }">
+                <span class="roulette-icon">{{ rouletteRolling ? '🎲' : '🎯' }}</span>
+              </div>
+              <div class="roulette-name" :class="{ 'winner-reveal': !rouletteRolling }">
+                {{ rouletteWinnerName || 'Ready to spin...' }}
+              </div>
+              <div class="roulette-sub" v-if="!rouletteRolling">
+                You've got the floor! Share your thoughts or update.
+              </div>
+            </div>
+
+            <div class="roulette-actions">
+              <button class="roulette-spin-btn" :disabled="rouletteRolling" @click="pickRandomSpeaker">
+                {{ rouletteRolling ? 'Rolling…' : '🎲 Spin Again' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
   
       <!-- Saving recording indicator -->
@@ -538,7 +714,8 @@ import {
   notificationsOutline, close, peopleOutline, chatbubbleOutline, chatbubblesOutline,
   sendOutline, happyOutline, star, gridOutline, timeOutline, megaphoneOutline,
   volumeHighOutline, statsChartOutline, wifiOutline, leafOutline,
-  helpCircleOutline, linkOutline
+  helpCircleOutline, linkOutline, documentTextOutline, musicalNotesOutline,
+  sparklesOutline, diceOutline, cutOutline, copyOutline
 } from 'ionicons/icons';
 import axios from 'axios';
 import config from '@/config/index.js';
@@ -732,6 +909,20 @@ const stopMicMeter = () => {
   micLevel.value = 0;
 };
 
+// Media constraints tuned to prevent uplink bufferbloat and network dropouts.
+// 640x360 @ 20-24fps uses ~350-400 kbps vs unconstrained 1080p which pushes 3-5 Mbps.
+const VIDEO_CONSTRAINTS = {
+  width: { ideal: 640, max: 1280 },
+  height: { ideal: 360, max: 720 },
+  frameRate: { ideal: 20, max: 24 }
+};
+
+const AUDIO_CONSTRAINTS = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true
+};
+
 const stopPrejoinPreview = () => {
   stopMicMeter();
   if (prejoinStream.value) {
@@ -744,11 +935,17 @@ const startPrejoinPreview = async () => {
   stopPrejoinPreview();
   try {
     try {
-      prejoinStream.value = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      prejoinStream.value = await navigator.mediaDevices.getUserMedia({
+        audio: AUDIO_CONSTRAINTS,
+        video: VIDEO_CONSTRAINTS
+      });
     } catch (_) {
       // Camera denied/blocked: fall back to audio-only preview
       prejoinVideoOn.value = false;
-      prejoinStream.value = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      prejoinStream.value = await navigator.mediaDevices.getUserMedia({
+        audio: AUDIO_CONSTRAINTS,
+        video: false
+      });
     }
     if (prejoinVideo.value) {
       prejoinVideo.value.srcObject = prejoinStream.value;
@@ -921,6 +1118,46 @@ const kindOfTrack = (t) => {
   return t.kind === 'video' ? 'cam' : 'mic';
 };
 
+const applySenderBitrate = async (sender, kind) => {
+  if (!sender || !sender.getParameters || !sender.setParameters) return;
+  try {
+    const params = sender.getParameters();
+    if (!params) return;
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    const k = kind || sender._nexfiKind || (sender.track ? sender.track.kind : '');
+    if (k === 'cam' || (k === 'video' && (!screenStream || !screenStream.getVideoTracks().includes(sender.track)))) {
+      // 400 kbps max (smooth 360p-720p 20-24fps). Prevents uplink bufferbloat and dropped connections.
+      params.encodings[0].maxBitrate = 400000;
+      params.encodings[0].maxFramerate = 24;
+      params.encodings[0].networkPriority = 'low';
+      params.encodings[0].priority = 'low';
+      if ('degradationPreference' in params) params.degradationPreference = 'maintain-framerate';
+    } else if (k === 'screen') {
+      // 1.2 Mbps for readable screen sharing
+      params.encodings[0].maxBitrate = 1200000;
+      params.encodings[0].maxFramerate = 15;
+      if ('degradationPreference' in params) params.degradationPreference = 'maintain-resolution';
+    } else if (k === 'mic' || k === 'audio') {
+      // 48 kbps Opus audio - given highest network priority so voice is never dropped during congestion
+      params.encodings[0].maxBitrate = 48000;
+      params.encodings[0].networkPriority = 'high';
+      params.encodings[0].priority = 'high';
+    }
+    await sender.setParameters(params);
+  } catch (_) {
+    // Non-fatal if browser parameters are in mid-negotiation
+  }
+};
+
+const applyAllSendersBitrate = (pc) => {
+  if (!pc || !pc.getSenders) return;
+  pc.getSenders().forEach(s => {
+    applySenderBitrate(s, s._nexfiKind);
+  });
+};
+
 const attachLocalTracks = (pc) => {
   allLocalTracks().forEach(t => {
     const kind = kindOfTrack(t);
@@ -930,18 +1167,22 @@ const attachLocalTracks = (pc) => {
     const tagged = pc.getSenders().find(s => s._nexfiKind === kind);
     if (tagged) {
       if (tagged.track !== t) { try { tagged.replaceTrack(t); } catch (_) { /* non-fatal */ } }
+      applySenderBitrate(tagged, kind);
       return;
     }
     const byTrack = pc.getSenders().find(s => s.track === t);
     if (byTrack) {
       byTrack._nexfiKind = byTrack._nexfiKind || kind;
+      applySenderBitrate(byTrack, kind);
       return;
     }
     try {
       const sender = ownerStream ? pc.addTrack(t, ownerStream) : pc.addTrack(t);
       sender._nexfiKind = kind;
+      applySenderBitrate(sender, kind);
     } catch (_) { /* non-fatal */ }
   });
+  applyAllSendersBitrate(pc);
 };
 
 // ── Low-bandwidth / data-saver mode ─────────────────────────────────────
@@ -1001,7 +1242,14 @@ const setCamSending = async (on) => {
 
 const setCaptureWidth = async (w) => {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: w } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: { ideal: w, max: Math.max(w, 640) },
+        height: { ideal: Math.round(w * 9 / 16), max: 720 },
+        frameRate: { ideal: 20, max: 24 }
+      },
+      audio: false
+    });
     const nt = stream.getVideoTracks()[0];
     if (!nt) return;
     if (localStream.value) {
@@ -1013,6 +1261,7 @@ const setCaptureWidth = async (w) => {
     }
     for (const s of camSenders()) {
       try { await s.replaceTrack(nt); } catch (_) { /* non-fatal */ }
+      applySenderBitrate(s, 'cam');
     }
     savedCamTrack = nt;
     if (localVideo.value && localStream.value) {
@@ -1103,6 +1352,11 @@ const createPeer = (userId) => {
     if (e.candidate) meshSend(userId, 'ice', { candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate });
   };
   pc.ontrack = (e) => onRemoteTrack(userId, e.track, e.streams && e.streams[0]);
+  pc.oniceconnectionstatechange = () => {
+    if (pc.iceConnectionState === 'disconnected') {
+      try { if (pc.restartIce) pc.restartIce(); } catch (_) {}
+    }
+  };
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'failed') closePeer(userId);
   };
@@ -1227,12 +1481,14 @@ const handleSpaceSignal = async (e) => {
       await flushPendingIce(fromId);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      applyAllSendersBitrate(pc);
       meshSend(fromId, 'answer', { sdp: pc.localDescription });
     } else if (d.kind === 'answer') {
       const pc = peerConnections[fromId];
       if (pc && pc.signalingState !== 'stable') {
         await pc.setRemoteDescription(new RTCSessionDescription(d.payload.sdp));
         await flushPendingIce(fromId);
+        applyAllSendersBitrate(pc);
       }
     } else if (d.kind === 'ice') {
       const cand = d.payload && d.payload.candidate;
@@ -1245,6 +1501,21 @@ const handleSpaceSignal = async (e) => {
       }
     } else if (d.kind === 'bye') {
       closePeer(fromId);
+    } else if (d.kind === 'sound_fx') {
+      if (soundFxEnabled.value && d.payload?.type) {
+        playSynthesizedSound(d.payload.type, soundFxVolume.value);
+        showNetToast(`🔊 ${d.payload.username || 'Someone'}: ${d.payload.type.toUpperCase()}`);
+      }
+    } else if (d.kind === 'vibe_sync') {
+      if (d.payload) handleRemoteVibeSync(d.payload);
+    } else if (d.kind === 'random_speaker') {
+      if (d.payload) handleRemoteSpeakerPick(d.payload);
+    } else if (d.kind === 'notes_update') {
+      if (d.payload && d.payload.text !== undefined && d.payload.text !== meetingNotes.value) {
+        meetingNotes.value = d.payload.text;
+        notesSynced.value = true;
+        setTimeout(() => { notesSynced.value = false; }, 2000);
+      }
     }
   } catch (err) {
     console.error('space signal error', d.kind, err);
@@ -1285,7 +1556,7 @@ const refreshRoster = async () => {
 
 const ensureLocalAudio = async () => {
   if (!localStream.value) {
-    localStream.value = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    localStream.value = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_CONSTRAINTS, video: false });
     localStream.value.getAudioTracks().forEach(t => { t.enabled = !isMuted.value; });
     setupAudioAnalysis(localStream.value);
     if (compAudioCtx && compDest) mixStreamIntoRecording(localStream.value);
@@ -1299,6 +1570,7 @@ const renegotiateAll = async () => {
       attachLocalTracks(pc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      applyAllSendersBitrate(pc);
       meshSend(pid, 'offer', { sdp: pc.localDescription });
     } catch (err) {
       console.warn('renegotiate failed for', pid, err);
@@ -1319,6 +1591,7 @@ const joinMesh = async () => {
         attachLocalTracks(pc);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+        applyAllSendersBitrate(pc);
         meshSend(pid, 'offer', { sdp: pc.localDescription });
       } catch (err) {
         console.warn('offer to', pid, 'failed', err);
@@ -2036,19 +2309,377 @@ const handleChatMessage = (e) => {
     }
 };
 
+// ── Gen-Z Reaction Floods (Multi-Particle Stream) ─────────────────────────
 const handleReaction = (e) => {
     if (String(e.detail.space_id) === String(props.space?.id)) {
-        const id = Date.now() + Math.random();
-        activeReactions.value.push({
-            id,
-            emoji: e.detail.reaction,
-            username: e.detail.username,
-            left: Math.floor(Math.random() * 80) + 10 // Random horizontal position
-        });
-        setTimeout(() => {
-            activeReactions.value = activeReactions.value.filter(r => r.id !== id);
-        }, 4000);
+        const baseLeft = Math.floor(Math.random() * 65) + 15;
+        const count = 5;
+        for (let i = 0; i < count; i++) {
+          const id = Date.now() + Math.random() + i;
+          const left = Math.min(92, Math.max(8, baseLeft + (Math.random() * 16 - 8)));
+          const size = Math.floor(26 + Math.random() * 16);
+          setTimeout(() => {
+            activeReactions.value.push({
+              id,
+              emoji: e.detail.reaction,
+              username: e.detail.username,
+              left,
+              size,
+              isLead: i === 0
+            });
+            setTimeout(() => {
+              activeReactions.value = activeReactions.value.filter(r => r.id !== id);
+            }, 3500);
+          }, i * 110);
+        }
     }
+};
+
+// ── Gen-Z WebAudio Soundboard Synthesizer ──────────────────────────────────
+const soundFxVolume = ref(0.65);
+const soundFxEnabled = ref(true);
+
+const playSynthesizedSound = (type, volume = 0.5) => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = volume;
+    masterGain.connect(ctx.destination);
+    const now = ctx.currentTime;
+
+    if (type === 'airhorn') {
+      const freqs = [466.16, 466.16, 466.16];
+      const starts = [0, 0.12, 0.26];
+      const lens = [0.09, 0.09, 0.35];
+      starts.forEach((st, i) => {
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc1.type = 'sawtooth';
+        osc2.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(freqs[i], now + st);
+        osc2.frequency.setValueAtTime(freqs[i] * 1.008, now + st);
+        g.gain.setValueAtTime(0.3, now + st);
+        g.gain.exponentialRampToValueAtTime(0.001, now + st + lens[i]);
+        osc1.connect(g); osc2.connect(g);
+        g.connect(masterGain);
+        osc1.start(now + st); osc2.start(now + st);
+        osc1.stop(now + st + lens[i]); osc2.stop(now + st + lens[i]);
+      });
+    } else if (type === 'applause') {
+      const bufferSize = Math.floor(ctx.sampleRate * 1.5);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.8));
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass'; filter.frequency.value = 1200; filter.Q.value = 1.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.4, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+      noise.connect(filter); filter.connect(g); g.connect(masterGain);
+      noise.start(now);
+    } else if (type === 'rimshot') {
+      const osc = ctx.createOscillator();
+      const oscG = ctx.createGain();
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 0.12);
+      oscG.gain.setValueAtTime(0.5, now);
+      oscG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(oscG); oscG.connect(masterGain);
+      osc.start(now); osc.stop(now + 0.12);
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.4), ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.1));
+      const n = ctx.createBufferSource(); n.buffer = buf;
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6000;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.3, now + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      n.connect(f); f.connect(g); g.connect(masterGain);
+      n.start(now + 0.18);
+    } else if (type === 'bruh') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(45, now + 0.6);
+      g.gain.setValueAtTime(0.6, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(now); osc.stop(now + 0.65);
+    } else if (type === 'crickets') {
+      [0, 0.1, 0.35, 0.45].forEach(st => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine'; osc.frequency.value = 4600;
+        g.gain.setValueAtTime(0.12, now + st);
+        g.gain.exponentialRampToValueAtTime(0.001, now + st + 0.06);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(now + st); osc.stop(now + st + 0.06);
+      });
+    } else if (type === 'ding') {
+      [1046.5, 2093].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine'; osc.frequency.value = f;
+        g.gain.setValueAtTime(0.25 / (idx + 1), now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(now); osc.stop(now + 1.2);
+      });
+    }
+    setTimeout(() => { if (ctx.state !== 'closed') ctx.close().catch(() => {}); }, 2500);
+  } catch (err) {
+    console.warn('SFX synthesis failed', err);
+  }
+};
+
+const triggerSoundFx = (type) => {
+  playSynthesizedSound(type, soundFxVolume.value);
+  const me = props.currentUser?.first_name || props.currentUser?.username || 'You';
+  meshSend('all', 'sound_fx', { type, username: me });
+  showNetToast(`🔊 SFX sent: ${type.toUpperCase()}`);
+};
+
+// ── Focus Lounge / Ambient Lo-Fi Radio ─────────────────────────────────────
+const showVibeModal = ref(false);
+const isVibePlaying = ref(false);
+const vibeVolume = ref(0.35);
+const broadcastVibeToRoom = ref(false);
+
+const vibeTracks = [
+  { id: 'lofi', name: 'Chill Lofi Chords', desc: 'Warm jazz rhodes chords & study vibes', icon: '☕' },
+  { id: 'rain', name: 'Cozy Rain & Cafe', desc: 'Soft soothing rain on window', icon: '🌧️' },
+  { id: 'space', name: 'Deep Space Drone', desc: '432Hz deep focus alpha waves', icon: '🌌' },
+  { id: 'synth', name: 'Sunrise Synthwave', desc: 'Retro chill analog ambient chords', icon: '🌅' }
+];
+const currentVibe = ref(vibeTracks[0]);
+
+let vibeAudioCtx = null;
+let vibeGainNode = null;
+let vibeNodes = [];
+let vibeInterval = null;
+
+const stopProceduralVibe = () => {
+  if (vibeInterval) { clearInterval(vibeInterval); vibeInterval = null; }
+  vibeNodes.forEach(n => {
+    try { if (n.stop) n.stop(); n.disconnect(); } catch (_) {}
+  });
+  vibeNodes = [];
+  if (vibeAudioCtx && vibeAudioCtx.state !== 'closed') {
+    try { vibeAudioCtx.close(); } catch (_) {}
+    vibeAudioCtx = null;
+  }
+  isVibePlaying.value = false;
+};
+
+const startProceduralVibe = (trackId) => {
+  stopProceduralVibe();
+  try {
+    vibeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    vibeGainNode = vibeAudioCtx.createGain();
+    vibeGainNode.gain.value = vibeVolume.value;
+    vibeGainNode.connect(vibeAudioCtx.destination);
+
+    if (trackId === 'rain') {
+      const bufferSize = vibeAudioCtx.sampleRate * 2;
+      const buffer = vibeAudioCtx.createBuffer(1, bufferSize, vibeAudioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0.0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + (0.02 * white)) / 1.02;
+        lastOut = data[i];
+        data[i] *= 3.5;
+      }
+      const noise = vibeAudioCtx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+      const filter = vibeAudioCtx.createBiquadFilter();
+      filter.type = 'lowpass'; filter.frequency.value = 850;
+      noise.connect(filter); filter.connect(vibeGainNode);
+      noise.start();
+      vibeNodes.push(noise, filter);
+    } else if (trackId === 'space') {
+      const freqs = [108, 216, 432, 648];
+      freqs.forEach(f => {
+        const osc = vibeAudioCtx.createOscillator();
+        const g = vibeAudioCtx.createGain();
+        osc.type = 'sine'; osc.frequency.value = f;
+        g.gain.value = 0.12 / (f / 100);
+        osc.connect(g); g.connect(vibeGainNode);
+        osc.start();
+        vibeNodes.push(osc, g);
+      });
+    } else {
+      const chords = [
+        [311.13, 392.00, 466.16, 587.33], // Ebmaj7
+        [261.63, 311.13, 392.00, 466.16], // Cm7
+        [349.23, 415.30, 523.25, 622.25], // Fm7
+        [233.08, 293.66, 349.23, 415.30]  // Bb7
+      ];
+      let chordIdx = 0;
+      const playChord = () => {
+        if (!vibeAudioCtx || vibeAudioCtx.state === 'closed') return;
+        const now = vibeAudioCtx.currentTime;
+        const currentChord = chords[chordIdx % chords.length];
+        chordIdx++;
+        currentChord.forEach((f) => {
+          const osc = vibeAudioCtx.createOscillator();
+          const g = vibeAudioCtx.createGain();
+          const filter = vibeAudioCtx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(600, now);
+          filter.frequency.exponentialRampToValueAtTime(350, now + 3.8);
+
+          osc.type = trackId === 'synth' ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(f, now);
+          g.gain.setValueAtTime(0.08, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
+
+          osc.connect(filter); filter.connect(g); g.connect(vibeGainNode);
+          osc.start(now); osc.stop(now + 3.9);
+        });
+      };
+      playChord();
+      vibeInterval = setInterval(playChord, 4000);
+    }
+    isVibePlaying.value = true;
+  } catch (err) {
+    console.warn('Lofi audio synthesis failed', err);
+  }
+};
+
+const toggleVibePlay = () => {
+  if (isVibePlaying.value) stopProceduralVibe();
+  else startProceduralVibe(currentVibe.value.id);
+  if (broadcastVibeToRoom.value) syncVibeWithRoom();
+};
+
+const selectVibeTrack = (track) => {
+  currentVibe.value = track;
+  if (isVibePlaying.value) startProceduralVibe(track.id);
+  if (broadcastVibeToRoom.value) syncVibeWithRoom();
+};
+
+const updateVibeVolume = () => {
+  if (vibeGainNode && vibeAudioCtx) {
+    vibeGainNode.gain.setValueAtTime(vibeVolume.value, vibeAudioCtx.currentTime);
+  }
+};
+
+const syncVibeWithRoom = () => {
+  meshSend('all', 'vibe_sync', {
+    trackId: currentVibe.value.id,
+    playing: isVibePlaying.value
+  });
+};
+
+const handleRemoteVibeSync = (payload) => {
+  const found = vibeTracks.find(t => t.id === payload.trackId);
+  if (found) currentVibe.value = found;
+  if (payload.playing && !isVibePlaying.value) {
+    startProceduralVibe(payload.trackId);
+    showNetToast(`🎧 Focus Lounge started: ${found ? found.name : ''}`);
+  } else if (!payload.playing && isVibePlaying.value) {
+    stopProceduralVibe();
+  }
+};
+
+// ── Spin the Wheel / Next Speaker Icebreaker ──────────────────────────────
+const showSpeakerRoulette = ref(false);
+const rouletteRolling = ref(false);
+const rouletteWinnerName = ref('');
+
+const pickRandomSpeaker = () => {
+  showSpeakerRoulette.value = true;
+  rouletteRolling.value = true;
+
+  const pool = [
+    props.currentUser?.first_name || props.currentUser?.username || 'You',
+    ...remoteParticipants.value.map(p => p.first_name || p.username || `User ${p.id}`)
+  ];
+  if (pool.length === 0) pool.push('You');
+
+  let rollCount = 0;
+  const maxRolls = 14;
+  const rollInterval = setInterval(() => {
+    rouletteWinnerName.value = pool[rollCount % pool.length];
+    playSynthesizedSound('crickets', 0.05);
+    rollCount++;
+    if (rollCount >= maxRolls) {
+      clearInterval(rollInterval);
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      rouletteWinnerName.value = chosen;
+      rouletteRolling.value = false;
+      playSynthesizedSound('ding', 0.5);
+      meshSend('all', 'random_speaker', { name: chosen });
+    }
+  }, 100);
+};
+
+const handleRemoteSpeakerPick = (payload) => {
+  showSpeakerRoulette.value = true;
+  rouletteWinnerName.value = payload.name;
+  rouletteRolling.value = false;
+  playSynthesizedSound('ding', 0.4);
+};
+
+// ── "Clip That! ✂️" Quick 30-sec Highlight ────────────────────────────────
+const saveClip = () => {
+  try {
+    if (!recPending.length) {
+      showNetToast('Clip capturing: gathering recording data...');
+      return;
+    }
+    const clipParts = recPending.slice(-30);
+    const clipBlob = new Blob(clipParts, { type: 'video/webm' });
+    const url = URL.createObjectURL(clipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nexrooms_clip_${props.space?.id || 'room'}_${Date.now()}.webm`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    playSynthesizedSound('applause', 0.35);
+    showNetToast('✂️ 30-Second Clip Downloaded!');
+  } catch (err) {
+    console.error('Clip saving failed:', err);
+    showNetToast('Failed to generate clip');
+  }
+};
+
+// ── Live Collaborative Notes ──────────────────────────────────────────────
+const meetingNotes = ref('');
+const notesSynced = ref(false);
+const copyStatus = ref('');
+let notesTimer = null;
+
+const onNotesInput = () => {
+  if (notesTimer) clearTimeout(notesTimer);
+  notesTimer = setTimeout(() => {
+    meshSend('all', 'notes_update', { text: meetingNotes.value });
+  }, 350);
+};
+
+const copyNotes = async () => {
+  try {
+    await navigator.clipboard.writeText(meetingNotes.value);
+    copyStatus.value = 'Copied! ✓';
+    setTimeout(() => { copyStatus.value = ''; }, 2000);
+    showNetToast('📋 Notes copied to clipboard!');
+  } catch (_) {
+    showNetToast('Could not copy notes');
+  }
+};
+
+const clearNotes = () => {
+  if (confirm('Clear all shared notes for this room?')) {
+    meetingNotes.value = '';
+    meshSend('all', 'notes_update', { text: '' });
+  }
 };
 
 const handleJoinRequest = (e) => {
@@ -2172,6 +2803,9 @@ const exitRoom = () => {
   }
   isRecording.value = false;
   stopComposite();
+  stopProceduralVibe();
+  showVibeModal.value = false;
+  showSpeakerRoulette.value = false;
   leaveMesh();
   stopTracks();
   if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
@@ -2233,15 +2867,62 @@ let compAudioCtx = null;
 let compDest = null; // live mix bus while recording (late joiners are added as they arrive)
 const remoteRecording = ref(false); // someone else (host) is recording this room
 
+// Every live audio track is wired into the recording mix exactly once (tracked
+// by track object), so late joiners, replaced mics and re-created streams are
+// all picked up by the periodic sync below.
+let compMixedTracks = new Set();
+let compMixSyncTimer = null;
+let compAnalyser = null;
+let compLevelTimer = null;
+let compPeakSeen = 0;
+
 const mixStreamIntoRecording = (s) => {
   try {
-    if (!compAudioCtx || !compDest || !s || !s.getAudioTracks().length) return;
-    const src = compAudioCtx.createMediaStreamSource(s);
-    const gain = compAudioCtx.createGain();
-    gain.gain.value = 1.0;
-    src.connect(gain);
-    gain.connect(compDest);
-  } catch (_) { /* non-fatal */ }
+    if (!compAudioCtx || !compDest || !s) return;
+    s.getAudioTracks().forEach(track => {
+      if (track.readyState !== 'live' || compMixedTracks.has(track)) return;
+      // A single-track stream per source: robust against tracks being added
+      // to / removed from the parent stream after the source was created.
+      const src = compAudioCtx.createMediaStreamSource(new MediaStream([track]));
+      const gain = compAudioCtx.createGain();
+      gain.gain.value = 1.0;
+      src.connect(gain);
+      gain.connect(compDest);
+      if (compAnalyser) gain.connect(compAnalyser);
+      compMixedTracks.add(track);
+    });
+  } catch (err) { console.warn('mixStreamIntoRecording failed', err); }
+};
+
+const syncRecordingMix = () => {
+  if (!compAudioCtx || !compDest) return;
+  if (compAudioCtx.state === 'suspended') { try { compAudioCtx.resume(); } catch (_) { /* non-fatal */ } }
+  mixStreamIntoRecording(localStream.value);
+  Object.values(remoteMediaStreams).forEach(mixStreamIntoRecording);
+};
+
+const startRecordingLevelWatch = () => {
+  if (compLevelTimer) clearInterval(compLevelTimer);
+  compPeakSeen = 0;
+  let ticks = 0;
+  let warned = false;
+  const buf = compAnalyser ? new Uint8Array(compAnalyser.fftSize) : null;
+  compLevelTimer = setInterval(() => {
+    if (!compAnalyser || !buf) return;
+    compAnalyser.getByteTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i] - 128));
+    compPeakSeen = Math.max(compPeakSeen, peak);
+    ticks++;
+    if (ticks === 10 && compPeakSeen < 2 && !warned) {
+      warned = true;
+      const ctxState = compAudioCtx ? compAudioCtx.state : 'closed';
+      console.warn('[recording] no audio energy captured yet. ctx:', ctxState, 'muted:', isMuted.value, 'tracks mixed:', compMixedTracks.size);
+      showNetToast(isMuted.value
+        ? '🎙️ Recording is silent — your mic is muted. Unmute so your voice is captured.'
+        : 'Recording hears no sound yet — speak, or check your mic input device.');
+    }
+  }, 1000);
 };
 
 const announceRecording = (on) => {
@@ -2266,6 +2947,10 @@ const handleRecordingState = (e) => {
 
 const stopComposite = () => {
   if (compRaf) { cancelAnimationFrame(compRaf); compRaf = 0; }
+  if (compMixSyncTimer) { clearInterval(compMixSyncTimer); compMixSyncTimer = null; }
+  if (compLevelTimer) { clearInterval(compLevelTimer); compLevelTimer = null; }
+  compMixedTracks = new Set();
+  compAnalyser = null;
   if (compAudioCtx && compAudioCtx.state !== 'closed') {
     try { compAudioCtx.close(); } catch (_) {}
     compAudioCtx = null;
@@ -2309,8 +2994,20 @@ const buildCompositeStream = () => {
       console.warn('Silent tone setup failed:', e);
     }
 
+    // Level meter (inaudible, only used to detect a silent recording)
+    try {
+      compAnalyser = compAudioCtx.createAnalyser();
+      compAnalyser.fftSize = 1024;
+      const sink = compAudioCtx.createGain();
+      sink.gain.value = 0;
+      compAnalyser.connect(sink);
+      sink.connect(compAudioCtx.destination);
+    } catch (_) { compAnalyser = null; }
+
     mixStreamIntoRecording(localStream.value);
     Object.values(remoteMediaStreams).forEach(mixStreamIntoRecording);
+    compMixSyncTimer = setInterval(syncRecordingMix, 1500);
+    startRecordingLevelWatch();
 
     const tiles = () => {
       const list = [{ kind: 'local', label: 'You' }];
@@ -2645,7 +3342,10 @@ const toggleMic = async () => {
     // If we don't have a stream yet, get one
     if (!localStream.value) {
         try {
-            localStream.value = await navigator.mediaDevices.getUserMedia({ video: isVideoOn.value, audio: true });
+            localStream.value = await navigator.mediaDevices.getUserMedia({
+                video: isVideoOn.value ? VIDEO_CONSTRAINTS : false,
+                audio: AUDIO_CONSTRAINTS
+            });
             if (localVideo.value) localVideo.value.srcObject = localStream.value;
             setupAudioAnalysis(localStream.value);
             isMuted.value = false;
@@ -2669,7 +3369,10 @@ const toggleCamera = async () => {
         bwMode.value = 'auto';
         bwAutoOff.value = false;
         await ensureLocalAudio();
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: VIDEO_CONSTRAINTS,
+          audio: false
+        });
         const videoTrack = stream.getVideoTracks()[0];
         if (videoTrack && localStream.value) {
            // Drop any old (ended) video tracks, publish the fresh one
@@ -3183,8 +3886,80 @@ const confirmEnd = () => {
 .invite-btn:disabled { opacity: 0.5; }
 .invite-msg { font-size: 12px; color: #4ade80; margin: 0 0 4px; }
 
-.avatar-fallback { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
-.avatar-fallback img { width: clamp(72px, 24%, 128px); aspect-ratio: 1/1; height: auto; border-radius: 50%; object-fit: cover; background: #30363d; }
+.avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+.avatar-img-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.avatar-fallback img {
+  width: clamp(72px, 24%, 128px);
+  aspect-ratio: 1/1;
+  height: auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #30363d;
+  border: 3px solid transparent;
+  transition: all 0.25s ease;
+}
+.avatar-fallback.is-speaking .avatar-img-wrap {
+  transform: scale(1.08);
+}
+.avatar-fallback.is-speaking img {
+  border-color: #6366f1;
+  box-shadow: 0 0 28px rgba(99, 102, 241, 0.65);
+}
+.avatar-pulse-ring {
+  position: absolute;
+  width: clamp(84px, 28%, 148px);
+  height: clamp(84px, 28%, 148px);
+  border-radius: 50%;
+  border: 2px solid rgba(99, 102, 241, 0.8);
+  animation: avatarPulse 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+  pointer-events: none;
+}
+@keyframes avatarPulse {
+  0% { transform: scale(0.9); opacity: 0.9; }
+  50% { transform: scale(1.25); opacity: 0.35; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
+.audio-waves {
+  position: absolute;
+  bottom: -4px;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(99, 102, 241, 0.5);
+  border-radius: 12px;
+  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+}
+.audio-waves span {
+  display: block;
+  width: 3px;
+  height: 12px;
+  background: #818cf8;
+  border-radius: 2px;
+  animation: waveBar 0.8s ease-in-out infinite alternate;
+}
+.audio-waves span:nth-child(2) { animation-delay: 0.25s; height: 16px; background: #a855f7; }
+.audio-waves span:nth-child(3) { animation-delay: 0.5s; height: 10px; background: #ec4899; }
+@keyframes waveBar {
+  0% { transform: scaleY(0.3); }
+  100% { transform: scaleY(1.3); }
+}
 
 .tile-overlays {
   position: absolute; inset: 0; pointer-events: none;
@@ -3311,9 +4086,475 @@ const confirmEnd = () => {
 }
 
 .reactions-container { position: relative; }
-.reactions-popup { position: absolute; bottom: 56px; left: 50%; transform: translateX(-50%); background: #21262d; border: 1px solid #30363d; border-radius: 12px; padding: 8px; display: flex; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
-.reaction-btn { background: none; border: none; font-size: 24px; cursor: pointer; padding: 4px; transition: 0.2s; border-radius: 8px; }
-.reaction-btn:hover { background: #30363d; transform: scale(1.2); }
+.reactions-popup {
+  position: absolute;
+  bottom: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(22, 27, 34, 0.96);
+  backdrop-filter: blur(16px);
+  border: 1px solid #3d444d;
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: 0 16px 36px rgba(0,0,0,0.65);
+  z-index: 100;
+}
+.genz-popup {
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.popup-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8b949e;
+}
+.popup-sub {
+  font-size: 9px;
+  color: #58a6ff;
+  font-weight: 500;
+}
+.sfx-vol-badge {
+  font-size: 10px;
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.15);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.emoji-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.reaction-btn {
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 4px;
+  transition: 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  border-radius: 8px;
+}
+.reaction-btn:hover {
+  background: #30363d;
+  transform: scale(1.3);
+}
+.popup-divider {
+  height: 1px;
+  background: #30363d;
+  margin: 4px 0;
+}
+.soundboard-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sfx-btn {
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #e6edf3;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+.sfx-btn:hover {
+  background: #30363d;
+  border-color: #6366f1;
+  color: #fff;
+  transform: translateY(-1px);
+}
+.sfx-btn:active {
+  transform: scale(0.96);
+}
+
+/* Clip Button */
+.clip-btn {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.2), rgba(168, 85, 247, 0.2));
+  border: 1px solid rgba(236, 72, 153, 0.4);
+  color: #f472b6;
+}
+.clip-btn:hover {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.35), rgba(168, 85, 247, 0.35));
+  border-color: #ec4899;
+  color: #fff;
+}
+.clip-icon {
+  font-size: 16px;
+}
+
+/* Focus Lounge Pill in Header */
+.vibe-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: rgba(33, 38, 45, 0.85);
+  border: 1px solid #30363d;
+  border-radius: 20px;
+  color: #c9d1d9;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  height: 32px;
+}
+.vibe-pill-btn:hover {
+  background: #30363d;
+  color: #fff;
+}
+.vibe-pill-btn.vibe-on {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2));
+  border-color: #818cf8;
+  color: #c4b5fd;
+  box-shadow: 0 0 16px rgba(99, 102, 241, 0.25);
+}
+.vibe-mini-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 10px;
+}
+.vibe-mini-bars i {
+  display: block;
+  width: 2px;
+  height: 8px;
+  background: #818cf8;
+  border-radius: 1px;
+  animation: vibeMini 0.7s infinite alternate;
+}
+.vibe-mini-bars i:nth-child(2) { animation-delay: 0.2s; height: 12px; background: #a855f7; }
+.vibe-mini-bars i:nth-child(3) { animation-delay: 0.4s; height: 6px; background: #ec4899; }
+@keyframes vibeMini { 0% { transform: scaleY(0.3); } 100% { transform: scaleY(1.2); } }
+
+/* Focus Lounge Modal */
+.vibe-modal-overlay, .roulette-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(10px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.vibe-modal-card {
+  background: #161b22;
+  border: 1px solid #3d444d;
+  border-radius: 20px;
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+  box-shadow: 0 24px 48px rgba(0,0,0,0.6);
+}
+.vibe-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+.vibe-modal-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #818cf8;
+  background: rgba(99, 102, 241, 0.15);
+  padding: 2px 8px;
+  border-radius: 6px;
+  display: inline-block;
+  margin-bottom: 4px;
+}
+.vibe-modal-title h3 {
+  margin: 0;
+  font-size: 18px;
+  color: #fff;
+  font-weight: 700;
+}
+.vibe-close-btn {
+  background: none;
+  border: none;
+  color: #8b949e;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.vibe-close-btn:hover { background: #21262d; color: #fff; }
+.vibe-desc {
+  font-size: 12px;
+  color: #8b949e;
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+.vibe-track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.vibe-track-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  color: #e6edf3;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s ease;
+}
+.vibe-track-btn:hover {
+  background: #282e36;
+  border-color: #484f58;
+}
+.vibe-track-btn.vibe-selected {
+  border-color: #6366f1;
+  background: rgba(99, 102, 241, 0.1);
+}
+.vibe-track-btn.vibe-playing {
+  border-color: #a855f7;
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.2);
+}
+.track-icon { font-size: 22px; }
+.track-meta { flex: 1; }
+.track-name { display: block; font-size: 13px; font-weight: 600; color: #fff; }
+.track-sub { display: block; font-size: 11px; color: #8b949e; }
+.track-status-pill {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #30363d;
+  color: #8b949e;
+}
+.vibe-track-btn.vibe-playing .track-status-pill {
+  background: #a855f7;
+  color: #fff;
+}
+.vibe-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #30363d;
+}
+.vibe-toggle-play-btn {
+  flex: 1;
+  padding: 10px 16px;
+  background: #238636;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.vibe-toggle-play-btn:hover { background: #2ea043; }
+.vibe-toggle-play-btn.btn-playing { background: #da3633; }
+.vibe-volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #8b949e;
+}
+.vibe-slider { width: 90px; accent-color: #6366f1; cursor: pointer; }
+.vibe-broadcast-row {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed #30363d;
+}
+.vibe-broadcast-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #8b949e;
+  cursor: pointer;
+}
+
+/* Speaker Roulette Modal */
+.roulette-card {
+  background: #161b22;
+  border: 1px solid #3d444d;
+  border-radius: 24px;
+  width: 100%;
+  max-width: 400px;
+  padding: 24px;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+  text-align: center;
+}
+.roulette-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.roulette-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.15);
+  padding: 3px 10px;
+  border-radius: 6px;
+}
+.roulette-stage {
+  padding: 20px 0;
+}
+.roulette-avatar-glow {
+  width: 90px;
+  height: 90px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: #21262d;
+  border: 3px solid #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  box-shadow: 0 0 30px rgba(245, 158, 11, 0.4);
+  transition: transform 0.2s ease;
+}
+.roulette-avatar-glow.rolling {
+  animation: rouletteSpin 0.3s infinite linear;
+}
+@keyframes rouletteSpin {
+  0% { transform: rotate(0deg) scale(0.95); }
+  50% { transform: rotate(180deg) scale(1.05); }
+  100% { transform: rotate(360deg) scale(0.95); }
+}
+.roulette-name {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  margin-bottom: 6px;
+  min-height: 32px;
+}
+.roulette-name.winner-reveal {
+  color: #38bdf8;
+  animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes popIn { 0% { transform: scale(0.7); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.roulette-sub { font-size: 12px; color: #8b949e; line-height: 1.4; max-width: 280px; margin: 0 auto; }
+.roulette-actions { margin-top: 20px; }
+.roulette-spin-btn {
+  padding: 12px 28px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #000;
+  font-size: 14px;
+  font-weight: 800;
+  border: none;
+  border-radius: 24px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.3);
+  transition: all 0.2s;
+}
+.roulette-spin-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.45);
+}
+.roulette-spin-btn:disabled { opacity: 0.6; cursor: wait; }
+
+/* Collaborative Live Notes Sidebar */
+.notes-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px;
+  gap: 12px;
+}
+.notes-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.notes-badge {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.15);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.notes-actions {
+  display: flex;
+  gap: 6px;
+}
+.notes-action-btn {
+  padding: 4px 8px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #c9d1d9;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: 0.15s;
+}
+.notes-action-btn:hover { background: #30363d; color: #fff; }
+.notes-action-btn.danger:hover { background: #da3633; color: #fff; border-color: #da3633; }
+.notes-textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 250px;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  padding: 12px;
+  color: #e6edf3;
+  font-size: 13px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.notes-textarea:focus { border-color: #38bdf8; }
+.notes-synced-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #8b949e;
+}
+.notes-synced-status .sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+.notes-synced-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+}
 
 /* Overlays */
 .requests-overlay, .waiting-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(10px); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; }
