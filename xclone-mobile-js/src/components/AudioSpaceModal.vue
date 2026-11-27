@@ -1,5 +1,6 @@
 <template>
-  <ion-modal :is-open="isOpen" @did-dismiss="closeModal" class="audio-space-modal">
+  <teleport to="body">
+    <ion-modal :is-open="isOpen" @did-dismiss="closeModal" class="audio-space-modal">
     <div class="space-container" @mousemove="pokeControls" @touchstart.passive="pokeControls">
       <!-- Top Header -->
       <div class="meeting-header">
@@ -21,20 +22,6 @@
              <span class="badge-count">{{ pendingRequests.length }}</span>
           </ion-button>
           
-          <!-- Focus Lounge / Lofi Radio -->
-          <button class="vibe-pill-btn" :class="{ 'vibe-on': isVibePlaying }" @click="showVibeModal = !showVibeModal" title="Focus Lounge & Lofi Radio">
-            <span class="vibe-icon">{{ currentVibe.icon }}</span>
-            <span class="vibe-name">{{ isVibePlaying ? currentVibe.name : 'Focus Lounge' }}</span>
-            <span class="vibe-mini-bars" v-if="isVibePlaying">
-              <i></i><i></i><i></i>
-            </span>
-          </button>
-
-          <!-- Spin the Wheel / Next Speaker Icebreaker -->
-          <ion-button fill="clear" @click="pickRandomSpeaker" title="Spin the Wheel: Pick Next Speaker">
-            <ion-icon :icon="diceOutline"></ion-icon>
-          </ion-button>
-
           <!-- Shared Live Notes -->
           <ion-button fill="clear" @click="toggleSidebar('notes')" :class="{ 'active-btn': activeSidebar === 'notes' }" title="Live Shared Notes">
             <ion-icon :icon="documentTextOutline"></ion-icon>
@@ -45,6 +32,7 @@
           <ion-button fill="clear" @click="toggleSidebar('participants')" :class="{ 'active-btn': activeSidebar === 'participants' }">
             <ion-icon :icon="peopleOutline"></ion-icon>
             <span class="btn-label">{{ participantCount }}</span>
+            <span v-if="lobbyParticipants.length > 0" class="lobby-count-tag" :title="`${lobbyParticipants.length} getting ready`">+{{ lobbyParticipants.length }}</span>
           </ion-button>
           <ion-button fill="clear" @click="toggleSidebar('chat')" :class="{ 'active-btn': activeSidebar === 'chat' }">
             <ion-icon :icon="chatbubbleOutline"></ion-icon>
@@ -188,39 +176,30 @@
       </div>
 
       <!-- Main Content Area -->
-      <div class="main-content">
+      <div class="space-main-content">
         <!-- Video Grid -->
         <div class="meeting-viewport" :class="[gridClass, { 'sidebar-open': activeSidebar }]">
-          
-          <!-- Floating Reactions Stream -->
-          <div class="floating-reactions">
-            <transition-group name="float-up">
-              <div
-                v-for="r in activeReactions"
-                :key="r.id"
-                class="floating-emoji"
-                :style="{ left: r.left + '%', fontSize: (r.size || 36) + 'px' }"
-              >
-                {{ r.emoji }}
-                <span class="reactor-name" v-if="r.isLead">{{ r.username }}</span>
-              </div>
-            </transition-group>
-          </div>
-
           <!-- Local Participant -->
-          <div class="participant-tile local" :class="{ 'is-speaking': isSpeaking }">
+          <div class="participant-tile local" :class="{ 'is-speaking': isSpeaking, 'is-presenting': isScreenSharing }" v-if="stage !== 'prejoin'">
             <div class="video-wrapper">
-               <video ref="localVideo" autoplay playsinline muted v-show="isVideoOn"></video>
-               <div class="avatar-fallback" :class="{ 'is-speaking': isSpeaking }" v-if="!isVideoOn">
+               <video ref="localVideo" autoplay playsinline muted v-show="isVideoOn && !isScreenSharing"></video>
+               <video ref="localScreenVideo" autoplay playsinline muted v-show="isScreenSharing" class="screen-share-video"></video>
+               <div class="avatar-fallback" :class="{ 'is-speaking': isSpeaking }" v-if="!isVideoOn && !isScreenSharing">
                  <div class="avatar-pulse-ring" v-if="isSpeaking"></div>
                  <div class="avatar-img-wrap">
-                   <img :src="getAvatarUrl(currentUser?.profile_pic)" />
+                   <img v-if="hasAvatar(currentUser, 'me')" :src="getAvatarUrl(currentUser?.profile_pic)" @error="onAvatarError('me')" />
+                   <div v-else class="avatar-letter">{{ getUserInitial(currentUser) }}</div>
                    <div class="audio-waves" v-if="isSpeaking">
                      <span></span><span></span><span></span>
                    </div>
                  </div>
                </div>
                
+               <div v-if="isScreenSharing" class="sharing-label presenter-label">
+                 <ion-icon :icon="desktopOutline"></ion-icon> You are presenting
+                 <button class="stop-present-pill" @click.stop="stopScreenShare">Stop</button>
+               </div>
+
                <div class="tile-overlays">
                  <div class="participant-label">
                    <ion-icon v-if="isHost" :icon="star" class="role-icon host"></ion-icon>
@@ -243,11 +222,12 @@
           >
             <div class="video-wrapper">
                <video :ref="el => setRemoteVideo(el, p.id)" autoplay playsinline v-show="p.isVideoOn && !remoteScreenOn[p.id]"></video>
-               <video :ref="el => setRemoteScreen(el, p.id)" autoplay playsinline v-show="remoteScreenOn[p.id]" class="screen-share-video"></video>
+               <video :ref="el => setRemoteScreen(el, p.id)" autoplay playsinline muted v-show="remoteScreenOn[p.id]" class="screen-share-video"></video>
                <div class="avatar-fallback" :class="{ 'is-speaking': p.isSpeaking }" v-if="!p.isVideoOn && !remoteScreenOn[p.id]">
                  <div class="avatar-pulse-ring" v-if="p.isSpeaking"></div>
                  <div class="avatar-img-wrap">
-                   <img :src="getAvatarUrl(p.profile_pic)" />
+                   <img v-if="hasAvatar(p, 'p_' + p.id)" :src="getAvatarUrl(p.profile_pic)" @error="onAvatarError('p_' + p.id)" />
+                   <div v-else class="avatar-letter">{{ getUserInitial(p) }}</div>
                    <div class="audio-waves" v-if="p.isSpeaking">
                      <span></span><span></span><span></span>
                    </div>
@@ -293,8 +273,13 @@
                </button>
              </div>
              <p v-if="inviteMsg" class="invite-msg">{{ inviteMsg }}</p>
+             <div class="sidebar-section-title">
+               <span>IN MEETING ({{ participantCount }})</span>
+             </div>
+
              <div class="participant-list-item local-user">
-               <img :src="getAvatarUrl(currentUser?.profile_pic)" class="p-avatar" />
+               <img v-if="hasAvatar(currentUser, 'sb_me')" :src="getAvatarUrl(currentUser?.profile_pic)" class="p-avatar" @error="onAvatarError('sb_me')" />
+               <div v-else class="p-avatar avatar-letter-sm">{{ getUserInitial(currentUser) }}</div>
                <div class="p-info">
                  <span class="p-name">You ({{ currentUser?.username }})</span>
                  <span class="p-role" v-if="isHost">Host</span>
@@ -306,7 +291,8 @@
              </div>
              
              <div v-for="p in sortedRemoteParticipants" :key="p.id" class="participant-list-item">
-               <img :src="getAvatarUrl(p.profile_pic)" class="p-avatar" />
+               <img v-if="hasAvatar(p, 'sb_' + p.id)" :src="getAvatarUrl(p.profile_pic)" class="p-avatar" @error="onAvatarError('sb_' + p.id)" />
+               <div v-else class="p-avatar avatar-letter-sm">{{ getUserInitial(p) }}</div>
                <div class="p-info">
                  <span class="p-name">{{ p.first_name || p.username }}</span>
                  <span class="p-role" v-if="String(p.id) === String(space?.host_user_id)">Host</span>
@@ -325,6 +311,28 @@
                  </ion-button>
                </div>
              </div>
+
+             <!-- Getting ready / in queue lobby section -->
+             <div v-if="lobbyParticipants.length > 0" class="sidebar-lobby-section">
+               <div class="sidebar-section-title lobby-title">
+                 <span>GETTING READY ({{ lobbyParticipants.length }})</span>
+                 <span class="lobby-badge-tag">On set</span>
+               </div>
+               <div v-for="lp in lobbyParticipants" :key="lp.id" class="participant-list-item lobby-user-item">
+                 <div class="p-avatar-wrap">
+                   <img v-if="hasAvatar(lp, 'lp_' + lp.id)" :src="getAvatarUrl(lp.profile_pic)" class="p-avatar" @error="onAvatarError('lp_' + lp.id)" />
+                   <div v-else class="p-avatar avatar-letter-sm">{{ getUserInitial(lp) }}</div>
+                   <span class="lobby-pulse-dot" title="Setting up devices"></span>
+                 </div>
+                 <div class="p-info">
+                   <span class="p-name">{{ lp.first_name || lp.username }}</span>
+                   <span class="p-lobby-hint">Checking devices & audio...</span>
+                 </div>
+                 <div class="p-status">
+                   <span class="lobby-status-pill">Readying</span>
+                 </div>
+               </div>
+             </div>
           </div>
           
           <!-- Chat -->
@@ -334,17 +342,17 @@
                  <ion-icon :icon="chatbubblesOutline"></ion-icon>
                  <p>Messages sent here will be seen by everyone in the call.</p>
                </div>
-               <div v-for="(msg, idx) in chatMessages" :key="idx" class="chat-message" :class="{'my-message': String(msg.sender.user_id) === String(currentUser?.id)}">
+               <div v-for="(msg, idx) in chatMessages" :key="idx" class="chat-message" :class="{'my-message': String(msg.sender?.user_id) === String(currentUser?.id)}">
                  <div class="msg-header">
-                   <span class="msg-sender">{{ String(msg.sender.user_id) === String(currentUser?.id) ? 'You' : msg.sender.username }}</span>
+                   <span class="msg-sender">{{ String(msg.sender?.user_id) === String(currentUser?.id) ? 'You' : (msg.sender?.full_name || msg.sender?.username || 'User') }}</span>
                    <span class="msg-time">{{ formatChatTime(msg.timestamp) }}</span>
                  </div>
                  <div class="msg-bubble">{{ msg.message }}</div>
                </div>
              </div>
              <div class="chat-input-area">
-               <input v-model="chatInput" @keyup.enter="sendChatMessage" placeholder="Send a message..." class="chat-input" />
-               <button @click="sendChatMessage" class="send-btn" :disabled="!chatInput.trim()">
+               <input v-model="chatInput" @keyup.enter="sendChatMessage" placeholder="Send a message to everyone..." class="chat-input" />
+               <button @click="sendChatMessage" class="send-btn" :disabled="!chatInput.trim()" title="Send message">
                  <ion-icon :icon="sendOutline"></ion-icon>
                </button>
              </div>
@@ -436,11 +444,45 @@
         </div>
       </div>
 
+      <!-- 3-Second Floating In-call Chat Toast -->
+      <transition name="chat-toast-anim">
+        <div 
+          v-if="floatingChatToast && activeSidebar !== 'chat'" 
+          class="floating-chat-toast"
+          @click="openChatFromToast"
+          role="button"
+          tabindex="0"
+          title="Click to view In-call messages"
+        >
+          <div class="fct-avatar">
+            <img 
+              v-if="hasAvatar(floatingChatToast.sender, 'fct_' + floatingChatToast.sender?.user_id)" 
+              :src="getAvatarUrl(floatingChatToast.sender.profile_pic)" 
+              @error="onAvatarError('fct_' + floatingChatToast.sender?.user_id)" 
+            />
+            <span v-else>{{ getUserInitial(floatingChatToast.sender) }}</span>
+          </div>
+          <div class="fct-body">
+            <div class="fct-header">
+              <span class="fct-name">{{ floatingChatToast.sender?.full_name || floatingChatToast.sender?.username || 'Attendee' }}</span>
+              <span class="fct-tag">In-call message</span>
+            </div>
+            <div class="fct-msg">{{ floatingChatToast.message }}</div>
+          </div>
+          <button class="fct-close" @click.stop="dismissFloatingChat" title="Dismiss">
+            <ion-icon :icon="closeOutline"></ion-icon>
+          </button>
+        </div>
+      </transition>
+
       <!-- Controls Bar -->
-      <div class="meeting-controls-wrapper" :class="{ 'controls-hidden': !controlsVisible }">
+      <div class="meeting-controls-wrapper" :class="{ 'controls-hidden': !controlsVisible, 'with-sidebar': !!activeSidebar }">
         <div class="meeting-controls">
           <div class="controls-left">
-             <span class="meeting-time">{{ formattedTime }}</span>
+             <div class="room-status-chip">
+               <span class="live-dot-mini"></span>
+               <span class="room-chip-title">{{ space?.title || 'NexFi Talk' }}</span>
+             </div>
           </div>
           
           <div class="controls-center">
@@ -461,60 +503,20 @@
               <ion-icon :icon="bwMode === 'audio' ? leafOutline : wifiOutline"></ion-icon>
             </button>
             
-            <!-- Gen-Z Vibes & Soundboard -->
-            <div class="reactions-container">
-              <button class="ctrl-btn" :class="{ 'active-share': showReactions }" @click="showReactions = !showReactions" title="Vibes & Soundboard">
-                <span class="ctrl-emoji-icon">🔥</span>
-              </button>
-              <div class="reactions-popup genz-popup" v-if="showReactions">
-                <div class="popup-section-header">
-                  <span>REACTION FLOOD</span>
-                  <span class="popup-sub">Tap to flood screen</span>
-                </div>
-                <div class="emoji-row">
-                  <button v-for="emoji in ['🔥', '💀', '🚀', '❤️', '👏', '💯', '🧢', '🤯']" :key="emoji" @click="sendReaction(emoji)" class="reaction-btn">
-                    {{ emoji }}
-                  </button>
-                </div>
-                <div class="popup-divider"></div>
-                <div class="popup-section-header">
-                  <span>GEN-Z SOUNDBOARD</span>
-                  <span class="sfx-vol-badge">{{ Math.round(soundFxVolume * 100) }}%</span>
-                </div>
-                <div class="soundboard-grid">
-                  <button class="sfx-btn" @click="triggerSoundFx('airhorn')">🎺 Airhorn</button>
-                  <button class="sfx-btn" @click="triggerSoundFx('applause')">👏 Applause</button>
-                  <button class="sfx-btn" @click="triggerSoundFx('rimshot')">🥁 Drumroll</button>
-                  <button class="sfx-btn" @click="triggerSoundFx('bruh')">🗿 Bruh</button>
-                  <button class="sfx-btn" @click="triggerSoundFx('crickets')">🦗 Crickets</button>
-                  <button class="sfx-btn" @click="triggerSoundFx('ding')">🔔 Ding</button>
-                </div>
-              </div>
-            </div>
-            
-            <!-- Quick 30-sec Highlight Clip -->
-            <button
-              v-if="isRecording"
-              class="ctrl-btn labeled-btn clip-btn"
-              @click="saveClip"
-              title="Save last 30 seconds as highlight video"
-            >
-              <span class="clip-icon">✂️</span>
-              <span class="ctrl-label">Clip 30s</span>
-            </button>
-            
             <!-- Host Record Button -->
             <button
               v-if="isHost"
-              class="ctrl-btn labeled-btn"
+              class="ctrl-btn rec-btn"
               :class="{ 'rec-active-btn': isRecording }"
               @click="toggleRecording"
               :title="isRecording ? 'Stop recording' : 'Record meeting'"
             >
               <span class="rec-dot-icon" :class="{ 'pulsing': isRecording }"></span>
-              <span class="ctrl-label">{{ isRecording ? 'Rec ON' : 'Record' }}</span>
+              <span class="ctrl-label" v-if="isRecording">REC</span>
             </button>
-                        <button class="ctrl-btn end-btn labeled-btn" @click="confirmEnd" v-if="isHost" title="End call for everyone">
+
+            <!-- End / Leave Button -->
+            <button class="ctrl-btn end-btn labeled-btn" @click="confirmEnd" v-if="isHost" title="End call for everyone">
               <ion-icon :icon="powerOutline"></ion-icon>
               <span class="ctrl-label">End</span>
             </button>
@@ -577,12 +579,30 @@
       <!-- Pre-join device check -->
       <div v-if="stage === 'prejoin'" class="prejoin-overlay">
         <div class="prejoin-card">
+          <div class="prejoin-status-pill">
+            <span class="pulse-dot-amber"></span>
+            <span>Getting ready • In lobby</span>
+          </div>
           <h3>Check your devices</h3>
           <p class="prejoin-sub">{{ space?.title }}</p>
+          <div class="prejoin-privacy-notice">
+            <ion-icon :icon="shieldCheckmarkOutline"></ion-icon>
+            <span>You haven't joined yet • Microphone and camera are private</span>
+          </div>
           <div class="prejoin-preview">
             <video ref="prejoinVideo" autoplay playsinline muted v-show="prejoinVideoOn"></video>
             <div v-if="!prejoinVideoOn" class="avatar-fallback">
-              <img :src="getAvatarUrl(currentUser?.profile_pic)" />
+              <div class="avatar-img-wrap">
+                <img 
+                  v-if="hasAvatar(currentUser, 'prejoin_me')" 
+                  :src="getAvatarUrl(currentUser.profile_pic)" 
+                  @error="onAvatarError('prejoin_me')" 
+                  alt="" 
+                />
+                <div v-else class="avatar-letter">
+                  {{ getUserInitial(currentUser) }}
+                </div>
+              </div>
             </div>
           </div>
           <div class="prejoin-mic-row">
@@ -610,87 +630,6 @@
         </div>
       </div>
 
-      <!-- Focus Lounge / Lofi Radio Modal -->
-      <div v-if="showVibeModal" class="vibe-modal-overlay" @click="showVibeModal = false">
-        <div class="vibe-modal-card" @click.stop>
-          <div class="vibe-modal-header">
-            <div class="vibe-modal-title">
-              <span class="vibe-modal-badge">🎧 FOCUS LOUNGE</span>
-              <h3>Room Ambience & Lofi Radio</h3>
-            </div>
-            <button class="vibe-close-btn" @click="showVibeModal = false">✕</button>
-          </div>
-          <p class="vibe-desc">Play chill study beats or relaxing ambient noise in the background for everyone in the call.</p>
-          
-          <div class="vibe-track-list">
-            <button
-              v-for="track in vibeTracks"
-              :key="track.id"
-              class="vibe-track-btn"
-              :class="{ 'vibe-selected': currentVibe.id === track.id, 'vibe-playing': currentVibe.id === track.id && isVibePlaying }"
-              @click="selectVibeTrack(track)"
-            >
-              <span class="track-icon">{{ track.icon }}</span>
-              <div class="track-meta">
-                <span class="track-name">{{ track.name }}</span>
-                <span class="track-sub">{{ track.desc }}</span>
-              </div>
-              <span class="track-status-pill">
-                {{ currentVibe.id === track.id && isVibePlaying ? 'PLAYING' : 'SELECT' }}
-              </span>
-            </button>
-          </div>
-
-          <div class="vibe-controls-row">
-            <button class="vibe-toggle-play-btn" :class="{ 'btn-playing': isVibePlaying }" @click="toggleVibePlay">
-              {{ isVibePlaying ? '⏸ Pause Ambience' : '▶ Play Ambience' }}
-            </button>
-            <div class="vibe-volume-wrap">
-              <span>🔊</span>
-              <input type="range" min="0" max="1" step="0.05" v-model.number="vibeVolume" @input="updateVibeVolume" class="vibe-slider" />
-              <span>{{ Math.round(vibeVolume * 100) }}%</span>
-            </div>
-          </div>
-
-          <div v-if="isHost" class="vibe-broadcast-row">
-            <label class="vibe-broadcast-label">
-              <input type="checkbox" v-model="broadcastVibeToRoom" @change="syncVibeWithRoom" />
-              <span>Broadcast ambience to all participants in this room</span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <!-- Spin the Wheel / Speaker Roulette Modal -->
-      <div v-if="showSpeakerRoulette" class="roulette-overlay" @click="showSpeakerRoulette = false">
-        <div class="roulette-card" @click.stop>
-          <div class="roulette-header">
-            <span class="roulette-badge">🎲 NEXT SPEAKER PICKER</span>
-            <button class="vibe-close-btn" @click="showSpeakerRoulette = false">✕</button>
-          </div>
-          
-          <div class="roulette-content">
-            <div class="roulette-stage">
-              <div class="roulette-avatar-glow" :class="{ 'rolling': rouletteRolling }">
-                <span class="roulette-icon">{{ rouletteRolling ? '🎲' : '🎯' }}</span>
-              </div>
-              <div class="roulette-name" :class="{ 'winner-reveal': !rouletteRolling }">
-                {{ rouletteWinnerName || 'Ready to spin...' }}
-              </div>
-              <div class="roulette-sub" v-if="!rouletteRolling">
-                You've got the floor! Share your thoughts or update.
-              </div>
-            </div>
-
-            <div class="roulette-actions">
-              <button class="roulette-spin-btn" :disabled="rouletteRolling" @click="pickRandomSpeaker">
-                {{ rouletteRolling ? 'Rolling…' : '🎲 Spin Again' }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </div>
   
       <!-- Saving recording indicator -->
@@ -702,10 +641,11 @@
       </div>
 
     </ion-modal>
+  </teleport>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { IonModal, IonButton, IonIcon } from '@ionic/vue';
 import {
   chevronDownOutline, powerOutline, mic, micOff,
@@ -715,7 +655,7 @@ import {
   sendOutline, happyOutline, star, gridOutline, timeOutline, megaphoneOutline,
   volumeHighOutline, statsChartOutline, wifiOutline, leafOutline,
   helpCircleOutline, linkOutline, documentTextOutline, musicalNotesOutline,
-  sparklesOutline, diceOutline, cutOutline, copyOutline
+  sparklesOutline, diceOutline, cutOutline, copyOutline, shieldCheckmarkOutline
 } from 'ionicons/icons';
 import axios from 'axios';
 import config from '@/config/index.js';
@@ -740,6 +680,7 @@ const isSpeaking = ref(false);
 
 const localStream = ref(null);
 const localVideo = ref(null);
+const localScreenVideo = ref(null);
 const remoteParticipants = ref([]);
 
 // Audio Analysis for speaking indicator
@@ -761,6 +702,7 @@ const chatContainer = ref(null);
 const startTime = ref(null);
 const formattedTime = ref('00:00');
 let timerInterval = null;
+let rosterPollInterval = null;
 
 // Recording
 const mediaRecorder = ref(null);
@@ -984,14 +926,99 @@ const speakerTest = () => {
   }
 };
 
+const rawLobbyUsers = ref([]);
+const avatarErrors = reactive({});
+
+const onAvatarError = (key) => {
+  if (key) avatarErrors[key] = true;
+};
+
+const hasAvatar = (user, key) => {
+  if (!user?.profile_pic) return false;
+  const pic = String(user.profile_pic).trim();
+  if (!pic || pic === 'null' || pic === 'undefined' || pic === '' || pic === 'None') return false;
+  if (key && avatarErrors[key]) return false;
+  return true;
+};
+
+const getUserInitial = (u) => {
+  if (!u) return '?';
+  const name = (u.first_name || u.username || '').trim();
+  return name ? name.charAt(0).toUpperCase() : '?';
+};
+
+// Computed property that excludes anyone who is already an active participant in the meeting!
+const lobbyParticipants = computed(() => {
+  const myId = String(props.currentUser?.id || '').trim();
+  const myUsername = String(props.currentUser?.username || '').trim().toLowerCase();
+  
+  const activeIds = new Set();
+  const activeUsernames = new Set();
+
+  if (myId && myId !== '0' && myId !== 'null' && myId !== 'undefined') {
+    activeIds.add(myId);
+  }
+  if (myUsername) {
+    activeUsernames.add(myUsername);
+  }
+
+  (remoteParticipants.value || []).forEach(p => {
+    if (p) {
+      if (p.id != null) activeIds.add(String(p.id).trim());
+      if (p.user_id != null) activeIds.add(String(p.user_id).trim());
+      if (p.username) activeUsernames.add(String(p.username).trim().toLowerCase());
+    }
+  });
+
+  if (typeof peerConnections !== 'undefined') {
+    Object.keys(peerConnections).forEach(id => {
+      if (id) activeIds.add(String(id).trim());
+    });
+  }
+
+  return (rawLobbyUsers.value || []).filter(u => {
+    if (!u) return false;
+    const uid = String(u.id ?? u.user_id ?? '').trim();
+    const uname = String(u.username || '').trim().toLowerCase();
+    
+    if (uid && activeIds.has(uid)) return false;
+    if (uname && activeUsernames.has(uname)) return false;
+    return true;
+  });
+});
+
+const handleLobbyUpdated = (e) => {
+  const data = e?.detail || e;
+  if (!data || String(data.space_id) !== String(props.space?.id)) return;
+  rawLobbyUsers.value = data.lobby_users || [];
+};
+
 const runPrejoin = () => {
   stage.value = 'prejoin';
   startPrejoinPreview();
+  if (props.space?.id && props.currentUser) {
+    socketService.emit('space:lobby_join', {
+      space_id: props.space.id,
+      user: {
+        id: props.currentUser.id,
+        username: props.currentUser.username,
+        first_name: props.currentUser.first_name,
+        profile_pic: props.currentUser.profile_pic
+      }
+    });
+  }
   return new Promise((resolve) => { prejoinResolve = resolve; });
 };
 
 const finishPrejoin = (join) => {
   stopMicMeter();
+  if (props.space?.id && props.currentUser?.id) {
+    socketService.emit('space:lobby_leave', {
+      space_id: props.space.id,
+      user_id: props.currentUser.id,
+      username: props.currentUser.username
+    });
+  }
   const done = (val) => {
     stage.value = 'meeting';
     if (prejoinResolve) {
@@ -1034,7 +1061,10 @@ const isRecordEnabled = computed(() => {
   const v = props.space?.is_record_enabled;
   return v === true || v === 1 || v === '1' || v === 'true';
 });
-const participantCount = computed(() => 1 + remoteParticipants.value.length);
+const participantCount = computed(() => {
+  if (stage.value === 'prejoin') return 0;
+  return 1 + remoteParticipants.value.length;
+});
 const sortedRemoteParticipants = computed(() => {
    return [...remoteParticipants.value].sort((a, b) => {
       if (a.handRaised && !b.handRaised) return -1;
@@ -1045,9 +1075,10 @@ const sortedRemoteParticipants = computed(() => {
 
 const gridClass = computed(() => {
   const count = participantCount.value;
-  if (count === 1) return 'grid-1';
+  if (count <= 1) return 'grid-1';
   if (count === 2) return 'grid-2';
-  if (count <= 4) return 'grid-4';
+  if (count === 3) return 'grid-3';
+  if (count === 4) return 'grid-4';
   if (count <= 6) return 'grid-6';
   return 'grid-many';
 });
@@ -1062,11 +1093,17 @@ const mainRoomId = computed(() => {
 // Participant video ref management
 const remoteVideoRefs = {};
 const setRemoteVideo = (el, id) => {
-  if (el) remoteVideoRefs[id] = el;
+  if (el) {
+    remoteVideoRefs[String(id)] = el;
+    attachRemoteVideo(id);
+  }
 };
 const remoteScreenRefs = {};
 const setRemoteScreen = (el, id) => {
-  if (el) remoteScreenRefs[id] = el;
+  if (el) {
+    remoteScreenRefs[String(id)] = el;
+    syncRemoteScreen(id);
+  }
 };
 
 // ── Mesh WebRTC (v1: full-mesh P2P for 2–6 people) ──────────────────────
@@ -1122,28 +1159,21 @@ const applySenderBitrate = async (sender, kind) => {
   if (!sender || !sender.getParameters || !sender.setParameters) return;
   try {
     const params = sender.getParameters();
-    if (!params) return;
-    if (!params.encodings || params.encodings.length === 0) {
-      params.encodings = [{}];
-    }
+    if (!params || !params.encodings || params.encodings.length === 0) return;
     const k = kind || sender._nexfiKind || (sender.track ? sender.track.kind : '');
     if (k === 'cam' || (k === 'video' && (!screenStream || !screenStream.getVideoTracks().includes(sender.track)))) {
       // 400 kbps max (smooth 360p-720p 20-24fps). Prevents uplink bufferbloat and dropped connections.
       params.encodings[0].maxBitrate = 400000;
       params.encodings[0].maxFramerate = 24;
-      params.encodings[0].networkPriority = 'low';
-      params.encodings[0].priority = 'low';
       if ('degradationPreference' in params) params.degradationPreference = 'maintain-framerate';
     } else if (k === 'screen') {
-      // 1.2 Mbps for readable screen sharing
-      params.encodings[0].maxBitrate = 1200000;
-      params.encodings[0].maxFramerate = 15;
+      // 1.5 Mbps for sharp readable screen sharing
+      params.encodings[0].maxBitrate = 1500000;
+      params.encodings[0].maxFramerate = 20;
       if ('degradationPreference' in params) params.degradationPreference = 'maintain-resolution';
     } else if (k === 'mic' || k === 'audio') {
-      // 48 kbps Opus audio - given highest network priority so voice is never dropped during congestion
+      // 48 kbps Opus audio
       params.encodings[0].maxBitrate = 48000;
-      params.encodings[0].networkPriority = 'high';
-      params.encodings[0].priority = 'high';
     }
     await sender.setParameters(params);
   } catch (_) {
@@ -1158,30 +1188,44 @@ const applyAllSendersBitrate = (pc) => {
   });
 };
 
-const attachLocalTracks = (pc) => {
-  allLocalTracks().forEach(t => {
+const attachLocalTracks = async (pc) => {
+  for (const t of allLocalTracks()) {
     const kind = kindOfTrack(t);
     const ownerStream = (screenStream && screenStream.getVideoTracks().includes(t))
       ? screenStream
       : (localStream.value || undefined);
     const tagged = pc.getSenders().find(s => s._nexfiKind === kind);
     if (tagged) {
-      if (tagged.track !== t) { try { tagged.replaceTrack(t); } catch (_) { /* non-fatal */ } }
+      if (tagged.track !== t) {
+        try { await tagged.replaceTrack(t); } catch (_) { /* non-fatal */ }
+      }
+      const tc = pc.getTransceivers ? pc.getTransceivers().find(x => x.sender === tagged) : null;
+      if (tc && tc.direction !== 'sendrecv') {
+        try { tc.direction = 'sendrecv'; } catch (_) {}
+      }
       applySenderBitrate(tagged, kind);
-      return;
+      continue;
     }
     const byTrack = pc.getSenders().find(s => s.track === t);
     if (byTrack) {
       byTrack._nexfiKind = byTrack._nexfiKind || kind;
+      const tc = pc.getTransceivers ? pc.getTransceivers().find(x => x.sender === byTrack) : null;
+      if (tc && tc.direction !== 'sendrecv') {
+        try { tc.direction = 'sendrecv'; } catch (_) {}
+      }
       applySenderBitrate(byTrack, kind);
-      return;
+      continue;
     }
     try {
       const sender = ownerStream ? pc.addTrack(t, ownerStream) : pc.addTrack(t);
       sender._nexfiKind = kind;
+      const tc = pc.getTransceivers ? pc.getTransceivers().find(x => x.sender === sender) : null;
+      if (tc && tc.direction !== 'sendrecv') {
+        try { tc.direction = 'sendrecv'; } catch (_) {}
+      }
       applySenderBitrate(sender, kind);
     } catch (_) { /* non-fatal */ }
-  });
+  }
   applyAllSendersBitrate(pc);
 };
 
@@ -1351,7 +1395,7 @@ const createPeer = (userId) => {
   pc.onicecandidate = (e) => {
     if (e.candidate) meshSend(userId, 'ice', { candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate });
   };
-  pc.ontrack = (e) => onRemoteTrack(userId, e.track, e.streams && e.streams[0]);
+  pc.ontrack = (e) => onRemoteTrack(userId, e.track, e.streams && e.streams[0], e.transceiver);
   pc.oniceconnectionstatechange = () => {
     if (pc.iceConnectionState === 'disconnected') {
       try { if (pc.restartIce) pc.restartIce(); } catch (_) {}
@@ -1374,53 +1418,147 @@ const flushPendingIce = async (userId) => {
 
 const attachRemoteVideo = (userId) => {
   nextTick(() => {
-    const el = remoteVideoRefs[userId];
-    const stream = remoteMediaStreams[userId];
+    const uid = String(userId);
+    const el = remoteVideoRefs[uid];
+    const stream = remoteMediaStreams[uid];
     if (el && stream && el.srcObject !== stream) {
       el.srcObject = stream;
       el.play().catch(() => {});
     }
   });
+};
+
+const peerScreenTransceiver = {}; // userId -> RTCRtpTransceiver
+const remoteScreenTracks = {};    // userId -> MediaStreamTrack
+
+const findRemoteScreenTrack = (userId) => {
+  const uid = String(userId);
+  const pc = peerConnections[uid];
+  if (!pc || !pc.getTransceivers) return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
+
+  const camTrack = (remoteMediaStreams[uid] && remoteMediaStreams[uid].getVideoTracks().find(t => t.readyState !== 'ended')) || null;
+
+  const videoTcs = pc.getTransceivers().filter(tc =>
+    tc.receiver && tc.receiver.track && tc.receiver.track.kind === 'video'
+  );
+  if (videoTcs.length === 0) return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
+
+  // 1. Check if any video transceiver has a live non-camera track
+  const liveNonCam = videoTcs.find(tc =>
+    tc.receiver.track !== camTrack &&
+    tc.receiver.track.readyState === 'live'
+  );
+  if (liveNonCam) {
+    peerScreenTransceiver[uid] = liveNonCam;
+    return liveNonCam.receiver.track;
+  }
+
+  // 2. Saved transceiver if not ended
+  const savedTc = peerScreenTransceiver[uid];
+  if (savedTc && savedTc.receiver && savedTc.receiver.track && savedTc.receiver.track.readyState !== 'ended') {
+    return savedTc.receiver.track;
+  }
+
+  // 3. Any non-ended non-camera video transceiver
+  const nonCam = videoTcs.find(tc => tc.receiver.track !== camTrack && tc.receiver.track.readyState !== 'ended');
+  if (nonCam) {
+    peerScreenTransceiver[uid] = nonCam;
+    return nonCam.receiver.track;
+  }
+
+  // 4. If 1 video transceiver and remoteScreenOn is true (e.g. camera off)
+  if (videoTcs.length === 1 && remoteScreenOn.value[uid]) {
+    if (videoTcs[0].receiver.track && videoTcs[0].receiver.track.readyState !== 'ended') {
+      peerScreenTransceiver[uid] = videoTcs[0];
+      return videoTcs[0].receiver.track;
+    }
+  }
+
+  return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
+};
+
+const syncRemoteScreen = (userId) => {
+  const uid = String(userId);
+  if (!remoteScreenOn.value[uid]) return;
+
+  const track = findRemoteScreenTrack(uid);
+  if (track) {
+    remoteScreenTracks[uid] = track;
+
+    track.onended = () => {
+      if (!remoteScreenOn.value[uid]) {
+        delete remoteScreenTracks[uid];
+      }
+    };
+    track.onunmute = () => {
+      if (remoteScreenOn.value[uid]) {
+        attachRemoteScreen(uid);
+      }
+    };
+
+    if (!remoteScreenStreams[uid] || !remoteScreenStreams[uid].getTracks().includes(track)) {
+      remoteScreenStreams[uid] = new MediaStream([track]);
+    }
+    attachRemoteScreen(uid);
+  }
 };
 
 const attachRemoteScreen = (userId) => {
   nextTick(() => {
-    const el = remoteScreenRefs[userId];
-    const stream = remoteScreenStreams[userId];
-    if (el && stream && el.srcObject !== stream) {
-      el.srcObject = stream;
-      el.play().catch(() => {});
+    const uid = String(userId);
+    const el = remoteScreenRefs[uid];
+    const stream = remoteScreenStreams[uid];
+    if (el && stream) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.muted = true;
+      el.defaultMuted = true;
+      el.playsInline = true;
+      el.autoplay = true;
+      el.onloadedmetadata = () => {
+        el.play().catch(() => {});
+      };
+      el.oncanplay = () => {
+        el.play().catch(() => {});
+      };
+      const playPromise = el.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(e => console.warn('screen play error:', e));
+      }
     }
   });
 };
 
-const onRemoteTrack = (userId, track, stream) => {
+const onRemoteTrack = (userId, track, stream, transceiver) => {
+  ensureRemoteParticipant(userId);
+  const uid = String(userId);
   // Tracks arrive grouped by sender stream: the first group is camera+mic
   // (published at join), later groups are screen shares.
   const sid = (stream && stream.id) || track.id;
-  peerStreamGroups[userId] = peerStreamGroups[userId] || [];
-  let idx = peerStreamGroups[userId].indexOf(sid);
+  peerStreamGroups[uid] = peerStreamGroups[uid] || [];
+  let idx = peerStreamGroups[uid].indexOf(sid);
   if (idx === -1) {
-    peerStreamGroups[userId].push(sid);
-    idx = peerStreamGroups[userId].length - 1;
+    peerStreamGroups[uid].push(sid);
+    idx = peerStreamGroups[uid].length - 1;
   }
-  if (idx === 0) {
-    if (!remoteMediaStreams[userId]) remoteMediaStreams[userId] = new MediaStream();
-    try { remoteMediaStreams[userId].addTrack(track); } catch (_) { /* non-fatal */ }
-    attachRemoteVideo(userId);
+  const isScreen = track.kind === 'video' && (remoteScreenOn.value[uid] || idx > 0);
+  if (!isScreen) {
+    if (!remoteMediaStreams[uid]) remoteMediaStreams[uid] = stream || new MediaStream();
+    if (!remoteMediaStreams[uid].getTracks().includes(track)) {
+      try { remoteMediaStreams[uid].addTrack(track); } catch (_) { /* non-fatal */ }
+    }
+    attachRemoteVideo(uid);
     if (track.kind === 'audio') {
-      startRemoteAudioWatch(userId);
+      startRemoteAudioWatch(uid);
       // Fold late joiners into an in-progress recording mix
-      mixStreamIntoRecording(remoteMediaStreams[userId]);
+      mixStreamIntoRecording(remoteMediaStreams[uid]);
     }
   } else {
-    if (!remoteScreenStreams[userId]) remoteScreenStreams[userId] = new MediaStream();
-    try { remoteScreenStreams[userId].addTrack(track); } catch (_) { /* non-fatal */ }
-    remoteScreenOn.value = { ...remoteScreenOn.value, [userId]: true };
-    attachRemoteScreen(userId);
-    track.onended = () => { remoteScreenOn.value = { ...remoteScreenOn.value, [userId]: false }; };
-    track.onmute = () => { remoteScreenOn.value = { ...remoteScreenOn.value, [userId]: false }; };
-    track.onunmute = () => { remoteScreenOn.value = { ...remoteScreenOn.value, [userId]: true }; attachRemoteScreen(userId); };
+    if (transceiver) peerScreenTransceiver[uid] = transceiver;
+    remoteScreenTracks[uid] = track;
+    remoteScreenOn.value = { ...remoteScreenOn.value, [uid]: true };
+    syncRemoteScreen(uid);
   }
 };
 
@@ -1465,10 +1603,12 @@ const handleSpaceSignal = async (e) => {
   const toId = String(d.to_user_id || 'all');
   if (!fromId || fromId === me) return;
   if (toId !== 'all' && toId !== me) return;
+  ensureRemoteParticipant(fromId);
   try {
     if (d.kind === 'offer') {
+      refreshRoster();
       const pc = createPeer(fromId);
-      attachLocalTracks(pc);
+      await attachLocalTracks(pc);
       if (pc.signalingState !== 'stable') {
         const isPolite = String(props.currentUser?.id || '') < String(fromId);
         if (isPolite) {
@@ -1483,12 +1623,22 @@ const handleSpaceSignal = async (e) => {
       await pc.setLocalDescription(answer);
       applyAllSendersBitrate(pc);
       meshSend(fromId, 'answer', { sdp: pc.localDescription });
+      if (remoteScreenOn.value[fromId]) {
+        syncRemoteScreen(fromId);
+        setTimeout(() => syncRemoteScreen(fromId), 150);
+        setTimeout(() => syncRemoteScreen(fromId), 400);
+      }
     } else if (d.kind === 'answer') {
       const pc = peerConnections[fromId];
       if (pc && pc.signalingState !== 'stable') {
         await pc.setRemoteDescription(new RTCSessionDescription(d.payload.sdp));
         await flushPendingIce(fromId);
         applyAllSendersBitrate(pc);
+        if (remoteScreenOn.value[fromId]) {
+          syncRemoteScreen(fromId);
+          setTimeout(() => syncRemoteScreen(fromId), 150);
+          setTimeout(() => syncRemoteScreen(fromId), 400);
+        }
       }
     } else if (d.kind === 'ice') {
       const cand = d.payload && d.payload.candidate;
@@ -1510,11 +1660,54 @@ const handleSpaceSignal = async (e) => {
       if (d.payload) handleRemoteVibeSync(d.payload);
     } else if (d.kind === 'random_speaker') {
       if (d.payload) handleRemoteSpeakerPick(d.payload);
+    } else if (d.kind === 'screen_state') {
+      const isSharing = !!(d.payload && d.payload.is_sharing);
+      remoteScreenOn.value = { ...remoteScreenOn.value, [fromId]: isSharing };
+      if (isSharing) {
+        syncRemoteScreen(fromId);
+        setTimeout(() => syncRemoteScreen(fromId), 150);
+        setTimeout(() => syncRemoteScreen(fromId), 400);
+        setTimeout(() => syncRemoteScreen(fromId), 1000);
+      } else {
+        if (peerStreamGroups[fromId] && peerStreamGroups[fromId].length > 1) {
+          peerStreamGroups[fromId] = [peerStreamGroups[fromId][0]];
+        }
+        if (remoteScreenRefs[fromId]) {
+          remoteScreenRefs[fromId].srcObject = null;
+        }
+        delete remoteScreenStreams[fromId];
+        delete remoteScreenTracks[fromId];
+      }
     } else if (d.kind === 'notes_update') {
       if (d.payload && d.payload.text !== undefined && d.payload.text !== meetingNotes.value) {
         meetingNotes.value = d.payload.text;
         notesSynced.value = true;
         setTimeout(() => { notesSynced.value = false; }, 2000);
+      }
+    } else if (d.kind === 'chat_msg') {
+      if (d.payload && d.payload.message) {
+        const incoming = d.payload;
+        const exists = chatMessages.value.some(m => 
+          (incoming.id && m.id === incoming.id) ||
+          (String(m.sender?.user_id) === String(incoming.sender?.user_id) && 
+           m.message === incoming.message &&
+           Math.abs(new Date(m.timestamp).getTime() - new Date(incoming.timestamp).getTime()) < 3000)
+        );
+        if (!exists) {
+          chatMessages.value.push(incoming);
+          if (activeSidebar.value !== 'chat') {
+            unreadChatCount.value++;
+            showFloatingChatToast(incoming);
+          } else {
+            scrollToBottom();
+          }
+          const senderName = incoming.sender?.full_name || incoming.sender?.username || 'Attendee';
+          addCompToast('💬', `${senderName}: ${incoming.message || ''}`);
+        }
+      }
+    } else if (d.kind === 'reaction') {
+      if (d.payload && d.payload.reaction) {
+        handleReaction({ detail: { space_id: props.space.id, reaction: d.payload.reaction, username: d.payload.username } });
       }
     }
   } catch (err) {
@@ -1522,10 +1715,32 @@ const handleSpaceSignal = async (e) => {
   }
 };
 
+const ensureRemoteParticipant = (pid, extra = {}) => {
+  const idStr = String(pid);
+  if (!idStr || idStr === '0' || idStr === 'undefined' || idStr === 'null' || idStr === String(props.currentUser?.id)) return;
+  const existing = remoteParticipants.value.find(x => String(x.id) === idStr);
+  if (!existing) {
+    remoteParticipants.value.push({
+      id: idStr,
+      username: extra.username || `User ${idStr}`,
+      first_name: extra.first_name || extra.username || `User ${idStr}`,
+      profile_pic: extra.profile_pic || '',
+      isMuted: extra.isMuted ?? true,
+      isVideoOn: extra.isVideoOn ?? false,
+      handRaised: extra.handRaised ?? false,
+      isSpeaking: false
+    });
+  } else if (extra && Object.keys(extra).length > 0) {
+    Object.assign(existing, extra);
+  }
+};
+
 const upsertParticipants = (parts) => {
+  const activeIds = new Set();
   (parts || []).forEach(p => {
     const pid = String(p.user_id ?? p.id);
     if (pid === String(props.currentUser?.id)) return;
+    activeIds.add(pid);
     const existing = remoteParticipants.value.find(x => String(x.id) === String(pid));
     const info = {
       id: pid,
@@ -1537,9 +1752,22 @@ const upsertParticipants = (parts) => {
       handRaised: p.hand_raised ?? p.handRaised ?? false,
       isSpeaking: existing ? existing.isSpeaking : false
     };
-    if (existing) Object.assign(existing, info);
-    else remoteParticipants.value.push(info);
+    if (existing) {
+      existing.username = info.username;
+      existing.first_name = info.first_name;
+      if (info.profile_pic) existing.profile_pic = info.profile_pic;
+    } else {
+      remoteParticipants.value.push(info);
+    }
   });
+
+  // Prune departed participants if we received a confirmed array,
+  // but keep anyone with an active peerConnection to avoid UI flicker
+  if (Array.isArray(parts)) {
+    remoteParticipants.value = remoteParticipants.value.filter(x => {
+      return activeIds.has(String(x.id)) || !!peerConnections[String(x.id)];
+    });
+  }
 };
 
 const refreshRoster = async () => {
@@ -1567,7 +1795,7 @@ const ensureLocalAudio = async () => {
 const renegotiateAll = async () => {
   for (const [pid, pc] of Object.entries(peerConnections)) {
     try {
-      attachLocalTracks(pc);
+      await attachLocalTracks(pc);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       applyAllSendersBitrate(pc);
@@ -1588,7 +1816,7 @@ const joinMesh = async () => {
       const pid = String(p.id);
       try {
         const pc = createPeer(pid);
-        attachLocalTracks(pc);
+        await attachLocalTracks(pc);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         applyAllSendersBitrate(pc);
@@ -1610,6 +1838,8 @@ const closePeer = (userId) => {
   }
   delete pendingIce[userId];
   delete peerStreamGroups[userId];
+  delete peerScreenTransceiver[userId];
+  delete remoteScreenTracks[userId];
   stopRemoteAudioWatch(userId);
   const el = remoteVideoRefs[userId];
   if (el) { try { el.srcObject = null; } catch (_) { /* non-fatal */ } }
@@ -1770,29 +2000,56 @@ const scrollToBottom = () => {
 };
 
 const sendChatMessage = async () => {
-  if (!chatInput.value.trim()) return;
-  const msg = chatInput.value;
+  if (!chatInput.value.trim() || !props.space || !props.currentUser) return;
+  const msg = chatInput.value.trim();
   chatInput.value = '';
-  try {
-    await axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/chat`, {
-      user_id: props.currentUser.id,
-      message: msg
-    });
-  } catch (err) {
-    console.error('Chat error:', err);
-  }
+
+  const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+  const timestamp = new Date().toISOString();
+  const senderObj = {
+    user_id: props.currentUser.id,
+    username: props.currentUser.username || 'You',
+    full_name: (props.currentUser.first_name || props.currentUser.username || 'You').trim(),
+    profile_pic: props.currentUser.profile_pic || ''
+  };
+
+  const msgItem = {
+    id: msgId,
+    space_id: props.space.id,
+    sender: senderObj,
+    message: msg,
+    timestamp: timestamp
+  };
+
+  // 1. Instant local display (0ms latency for sender!)
+  chatMessages.value.push(msgItem);
+  scrollToBottom();
+
+  // 2. Real-time broadcast to all peers via active WebSocket (< 50ms!)
+  meshSend('all', 'chat_msg', msgItem);
+
+  // 3. Background server persistence
+  axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/chat`, {
+    id: msgId,
+    user_id: props.currentUser.id,
+    message: msg
+  }).catch((err) => {
+    console.warn('Chat persistence warning (non-fatal):', err);
+  });
 };
 
 const sendReaction = async (emoji) => {
    showReactions.value = false;
-   try {
-    await axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/reaction`, {
-      user_id: props.currentUser.id,
-      reaction: emoji
-    });
-  } catch (err) {
-    console.error('Reaction error:', err);
-  }
+   const me = props.currentUser?.first_name || props.currentUser?.username || 'You';
+   // Optimistic local flood
+   handleReaction({ detail: { space_id: props.space.id, reaction: emoji, username: me } });
+   // Realtime broadcast to peers
+   meshSend('all', 'reaction', { reaction: emoji, username: me });
+   // Background persistence
+   axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/reaction`, {
+     user_id: props.currentUser.id,
+     reaction: emoji
+   }).catch(() => {});
 };
 
 const forceMute = async (targetId) => {
@@ -2215,18 +2472,35 @@ const handleSpaceEnded = (e) => {
   }
 };
 
+const compEventToasts = [];
+const addCompToast = (icon, text) => {
+  compEventToasts.push({
+    id: Date.now() + Math.random(),
+    icon: icon || 'ℹ️',
+    text: String(text).slice(0, 60),
+    time: Date.now()
+  });
+  if (compEventToasts.length > 6) compEventToasts.shift();
+};
+
 const handleParticipantJoined = (e) => {
   if (String(e.detail.space_id) === String(props.space?.id)) {
     const newcomerId = String(e.detail.user_id);
     if (newcomerId !== String(props.currentUser?.id)) {
-       console.log('New participant joined:', newcomerId);
+       console.log('Participant joined:', newcomerId);
+       ensureRemoteParticipant(newcomerId);
+       rawLobbyUsers.value = (rawLobbyUsers.value || []).filter(u => String(u?.id) !== newcomerId);
+       const p = remoteParticipants.value.find(x => String(x.id) === newcomerId);
+       const name = p ? (p.first_name || p.username || `User ${newcomerId}`) : `User ${newcomerId}`;
+       addCompToast('👋', `${name} joined`);
+       showNetToast(`👋 ${name} joined the meeting`);
        refreshRoster();
        setTimeout(async () => {
          const pc = peerConnections[newcomerId];
-         if (!pc || pc.connectionState === 'new' || pc.connectionState === 'disconnected') {
+         if (!pc || pc.connectionState === 'new' || pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
            try {
              const peer = createPeer(newcomerId);
-             attachLocalTracks(peer);
+             await attachLocalTracks(peer);
              const offer = await peer.createOffer();
              await peer.setLocalDescription(offer);
              meshSend(newcomerId, 'offer', { sdp: peer.localDescription });
@@ -2239,8 +2513,13 @@ const handleParticipantJoined = (e) => {
 
 const handleParticipantLeft = (e) => {
     if (String(e.detail.space_id) === String(props.space?.id)) {
-        closePeer(String(e.detail.user_id));
-        remoteParticipants.value = remoteParticipants.value.filter(p => String(p.id) !== String(e.detail.user_id));
+        const leavingId = String(e.detail.user_id);
+        const p = remoteParticipants.value.find(x => String(x.id) === leavingId);
+        const name = p ? (p.first_name || p.username || `User ${leavingId}`) : `User ${leavingId}`;
+        addCompToast('🚪', `${name} left`);
+        showNetToast(`🚪 ${name} left the meeting`);
+        closePeer(leavingId);
+        remoteParticipants.value = remoteParticipants.value.filter(p => String(p.id) !== leavingId);
     }
 };
 
@@ -2256,10 +2535,37 @@ const handleStateUpdated = (e) => {
         p.isVideoOn = state.is_video_on;
         if (state.is_video_on) attachRemoteVideo(user_id);
       }
-      if (state.hand_raised !== undefined) p.handRaised = state.hand_raised;
+      if (state.hand_raised !== undefined) {
+        if (state.hand_raised && !p.handRaised) {
+          addCompToast('✋', `${p.first_name || p.username} raised hand`);
+        }
+        p.handRaised = state.hand_raised;
+      }
       if (state.is_screen_sharing !== undefined) {
-        remoteScreenOn.value = { ...remoteScreenOn.value, [user_id]: !!state.is_screen_sharing };
-        if (state.is_screen_sharing) attachRemoteScreen(user_id);
+        const isSharing = !!state.is_screen_sharing;
+        if (isSharing !== !!remoteScreenOn.value[user_id]) {
+          if (isSharing) {
+            addCompToast('💻', `${p.first_name || p.username} started sharing`);
+          } else {
+            addCompToast('⏹️', `${p.first_name || p.username} stopped sharing`);
+          }
+        }
+        remoteScreenOn.value = { ...remoteScreenOn.value, [user_id]: isSharing };
+        if (isSharing) {
+          syncRemoteScreen(user_id);
+          setTimeout(() => syncRemoteScreen(user_id), 150);
+          setTimeout(() => syncRemoteScreen(user_id), 400);
+          setTimeout(() => syncRemoteScreen(user_id), 1000);
+        } else {
+          if (peerStreamGroups[user_id] && peerStreamGroups[user_id].length > 1) {
+            peerStreamGroups[user_id] = [peerStreamGroups[user_id][0]];
+          }
+          if (remoteScreenRefs[user_id]) {
+            remoteScreenRefs[user_id].srcObject = null;
+          }
+          delete remoteScreenStreams[user_id];
+          delete remoteScreenTracks[user_id];
+        }
       }
     } else {
        // Participant might be new, fetch details or add placeholder
@@ -2298,13 +2604,50 @@ const handleRemoved = (e) => {
     }
 };
 
+const floatingChatToast = ref(null);
+let floatingChatTimer = null;
+
+const dismissFloatingChat = () => {
+  if (floatingChatTimer) {
+    clearTimeout(floatingChatTimer);
+    floatingChatTimer = null;
+  }
+  floatingChatToast.value = null;
+};
+
+const showFloatingChatToast = (msgItem) => {
+  dismissFloatingChat();
+  floatingChatToast.value = msgItem;
+  floatingChatTimer = setTimeout(() => {
+    floatingChatToast.value = null;
+    floatingChatTimer = null;
+  }, 3000);
+};
+
+const openChatFromToast = () => {
+  dismissFloatingChat();
+  activeSidebar.value = 'chat';
+};
+
 const handleChatMessage = (e) => {
-    if (String(e.detail.space_id) === String(props.space?.id)) {
-        chatMessages.value.push(e.detail);
-        if (activeSidebar.value !== 'chat') {
-            unreadChatCount.value++;
-        } else {
-            scrollToBottom();
+    const detail = e.detail || e;
+    if (detail && String(detail.space_id) === String(props.space?.id)) {
+        const exists = chatMessages.value.some(m => 
+          (detail.id && m.id === detail.id) ||
+          (String(m.sender?.user_id) === String(detail.sender?.user_id) && 
+           m.message === detail.message &&
+           Math.abs(new Date(m.timestamp).getTime() - new Date(detail.timestamp).getTime()) < 3000)
+        );
+        if (!exists) {
+          chatMessages.value.push(detail);
+          const senderName = detail.sender?.full_name || detail.sender?.username || 'Attendee';
+          addCompToast('💬', `${senderName}: ${detail.message || ''}`);
+          if (activeSidebar.value !== 'chat') {
+              unreadChatCount.value++;
+              showFloatingChatToast(detail);
+          } else {
+              scrollToBottom();
+          }
         }
     }
 };
@@ -2321,6 +2664,7 @@ const handleReaction = (e) => {
           setTimeout(() => {
             activeReactions.value.push({
               id,
+              createdAt: Date.now(),
               emoji: e.detail.reaction,
               username: e.detail.username,
               left,
@@ -2714,7 +3058,19 @@ const enterRoom = async () => {
   if (!props.isOpen || !props.space || !props.currentUser || roomActive.value || enteringRoom) return;
   enteringRoom = true;
   try {
-    socketService.joinRoom(`space_${props.space.id}`);
+    // 1. Device check before anything room or media-related happens!
+    // The user has NOT entered the room yet and is not counted as in the meeting.
+    if (!prejoinDone.value) {
+      const ok = await runPrejoin();
+      if (!ok) {
+        enteringRoom = false;
+        emit('close');
+        return;
+      }
+    }
+
+    // 2. User clicked "Join now" - now join socket room, presence, mesh & timer!
+    socketService.joinRoom(`space_${props.space.id}`, props.currentUser);
     // Personal room + presence: critical for guests (approvals, DMs) whose
     // accounts were never registered at app startup.
     socketService.registerUser(props.currentUser.id);
@@ -2743,15 +3099,6 @@ const enterRoom = async () => {
     // carry over into the next room.
     isApproved.value = false;
 
-    // Device check before anything media-related happens
-    if (!prejoinDone.value) {
-      const ok = await runPrejoin();
-      if (!ok) {
-        emit('close');
-        return;
-      }
-    }
-
     if (props.space?.is_locked) {
     if (isHost.value) {
       fetchPendingRequests();
@@ -2776,6 +3123,12 @@ const enterRoom = async () => {
     if (isHost.value && isRecordEnabled.value) startRecording();
   }
   roomActive.value = true;
+  if (rosterPollInterval) clearInterval(rosterPollInterval);
+  rosterPollInterval = setInterval(() => {
+    if (roomActive.value && props.isOpen && props.space?.id) {
+      refreshRoster();
+    }
+  }, 3000);
   pokeControls();
   } finally {
     enteringRoom = false;
@@ -2784,6 +3137,18 @@ const enterRoom = async () => {
 
 const exitRoom = () => {
   clearControlsIdle();
+  if (stage.value === 'prejoin' && props.space?.id && props.currentUser?.id) {
+    try {
+      socketService.emit('space:lobby_leave', {
+        space_id: props.space.id,
+        user_id: props.currentUser.id
+      });
+    } catch (_) {}
+  }
+  rawLobbyUsers.value = [];
+  dismissFloatingChat();
+  if (rosterPollInterval) { clearInterval(rosterPollInterval); rosterPollInterval = null; }
+  if (props.space?.id) { socketService.leaveRoom(`space_${props.space.id}`); }
   if (prejoinResolve) {
     const r = prejoinResolve;
     prejoinResolve = null;
@@ -2834,7 +3199,42 @@ const markLeftAndLeave = () => {
   emit('leave');
 };
 
+const handleWindowUnload = () => {
+  if (stage.value === 'prejoin' && props.space?.id && props.currentUser?.id) {
+    try {
+      socketService.emit('space:lobby_leave', {
+        space_id: props.space.id,
+        user_id: props.currentUser.id
+      });
+    } catch (_) {}
+    return;
+  }
+  if (roomActive.value && props.space?.id && props.currentUser?.id) {
+    const rid = String(props.space.parent_space_id || props.space.id);
+    const uid = String(props.currentUser.id);
+    try {
+      meshSend('all', 'bye', {});
+    } catch (_) {}
+    try {
+      const payload = JSON.stringify({ user_id: uid });
+      const blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon(`${API_URL}/api/audio-spaces/${rid}/leave`, blob);
+    } catch (_) {}
+  }
+};
+
+const handleSocketReconnected = () => {
+  if (roomActive.value && props.space?.id) {
+    console.log('🔄 Socket reconnected, re-syncing space roster & WebRTC peers...');
+    socketService.joinRoom(`space_${props.space.id}`, props.currentUser);
+    refreshRoster();
+    renegotiateAll();
+  }
+};
+
 onMounted(() => {
+  window.addEventListener('beforeunload', handleWindowUnload);
+  window.addEventListener('pagehide', handleWindowUnload);
   window.addEventListener('space:ended', handleSpaceEnded);
   window.addEventListener('space:participant_joined', handleParticipantJoined);
   window.addEventListener('space:participant_left', handleParticipantLeft);
@@ -2854,6 +3254,8 @@ onMounted(() => {
   window.addEventListener('space:reaction', handleReaction);
   window.addEventListener('join_request', handleJoinRequest);
   window.addEventListener('join_request_status', handleJoinRequestStatus);
+  window.addEventListener('socket:reconnected', handleSocketReconnected);
+  window.addEventListener('space:lobby_updated', handleLobbyUpdated);
 
   if (props.isOpen && props.space) {
     enterRoom();
@@ -2863,6 +3265,7 @@ onMounted(() => {
 let compCanvas = null;
 let compCtx2d = null;
 let compRaf = 0;
+let compDrawTimer = null;
 let compAudioCtx = null;
 let compDest = null; // live mix bus while recording (late joiners are added as they arrive)
 const remoteRecording = ref(false); // someone else (host) is recording this room
@@ -2898,7 +3301,9 @@ const syncRecordingMix = () => {
   if (!compAudioCtx || !compDest) return;
   if (compAudioCtx.state === 'suspended') { try { compAudioCtx.resume(); } catch (_) { /* non-fatal */ } }
   mixStreamIntoRecording(localStream.value);
+  if (screenStream) mixStreamIntoRecording(screenStream);
   Object.values(remoteMediaStreams).forEach(mixStreamIntoRecording);
+  Object.values(remoteScreenStreams).forEach(mixStreamIntoRecording);
 };
 
 const startRecordingLevelWatch = () => {
@@ -2947,6 +3352,7 @@ const handleRecordingState = (e) => {
 
 const stopComposite = () => {
   if (compRaf) { cancelAnimationFrame(compRaf); compRaf = 0; }
+  if (compDrawTimer) { clearInterval(compDrawTimer); compDrawTimer = null; }
   if (compMixSyncTimer) { clearInterval(compMixSyncTimer); compMixSyncTimer = null; }
   if (compLevelTimer) { clearInterval(compLevelTimer); compLevelTimer = null; }
   compMixedTracks = new Set();
@@ -3005,78 +3411,492 @@ const buildCompositeStream = () => {
     } catch (_) { compAnalyser = null; }
 
     mixStreamIntoRecording(localStream.value);
+    if (screenStream) mixStreamIntoRecording(screenStream);
     Object.values(remoteMediaStreams).forEach(mixStreamIntoRecording);
+    Object.values(remoteScreenStreams).forEach(mixStreamIntoRecording);
     compMixSyncTimer = setInterval(syncRecordingMix, 1500);
     startRecordingLevelWatch();
 
-    const tiles = () => {
-      const list = [{ kind: 'local', label: 'You' }];
-      remoteParticipants.value.forEach(p => {
-        list.push({ kind: 'camera', id: p.id, label: p.first_name || p.username || 'Guest' });
-        if (remoteScreenOn.value[p.id]) {
-          list.push({ kind: 'screen', id: p.id, label: (p.first_name || p.username || 'Guest') + "'s screen" });
+    const compImgCache = {};
+    const getCompAvatarImg = (url) => {
+      if (!url) return null;
+      if (compImgCache[url]) return compImgCache[url].loaded ? compImgCache[url].img : null;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      compImgCache[url] = { img, loaded: false };
+      img.onload = () => { compImgCache[url].loaded = true; };
+      img.onerror = () => { compImgCache[url].failed = true; };
+      img.src = url;
+      return null;
+    };
+
+    const drawRoundedRect = (ctx, x, y, w, h, r) => {
+      if (w <= 0 || h <= 0) return;
+      r = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, w, h, r);
+      } else {
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+    };
+
+    const COMP_AVATAR_COLORS = [
+      '#2563eb', '#7c3aed', '#059669', '#d97706', '#dc2626', '#0891b2', '#4f46e5'
+    ];
+    const getCompAvatarColor = (name) => {
+      let hash = 0;
+      for (let i = 0; i < (name || '').length; i++) hash = (hash * 31 + name.charCodeAt(i)) & 0xffffffff;
+      return COMP_AVATAR_COLORS[Math.abs(hash) % COMP_AVATAR_COLORS.length];
+    };
+
+    const getCompParticipants = () => {
+      const me = {
+        id: String(props.currentUser?.id || 'me'),
+        name: props.currentUser?.first_name || props.currentUser?.username || 'You',
+        isHost: isHost.value,
+        isMuted: isMuted.value,
+        handRaised: handRaised.value,
+        isSpeaking: isSpeaking.value,
+        isVideoOn: isVideoOn.value,
+        profilePic: props.currentUser?.profile_pic || '',
+        videoEl: localVideo.value
+      };
+      const others = remoteParticipants.value.map(p => ({
+        id: String(p.id),
+        name: p.first_name || p.username || 'Guest',
+        isHost: String(props.space?.host_user_id) === String(p.id),
+        isMuted: !!p.isMuted,
+        handRaised: !!p.handRaised,
+        isSpeaking: !!p.isSpeaking,
+        isVideoOn: !!p.isVideoOn,
+        profilePic: p.profile_pic || '',
+        videoEl: remoteVideoRefs[String(p.id)]
+      }));
+      return [me, ...others];
+    };
+
+    let compLocalScreenEl = null;
+    const compRemoteScreenEls = {};
+
+    const getCompActiveScreen = () => {
+      // 1. Presenter is local user
+      if (isScreenSharing.value) {
+        let vEl = localScreenVideo.value;
+        if (screenStream && (!vEl || !vEl.videoWidth || vEl.readyState < 2)) {
+          if (!compLocalScreenEl) {
+            compLocalScreenEl = document.createElement('video');
+            compLocalScreenEl.muted = true;
+            compLocalScreenEl.autoplay = true;
+            compLocalScreenEl.playsInline = true;
+          }
+          if (compLocalScreenEl.srcObject !== screenStream) {
+            compLocalScreenEl.srcObject = screenStream;
+            compLocalScreenEl.play().catch(() => {});
+          }
+          if (compLocalScreenEl.videoWidth && compLocalScreenEl.readyState >= 2) {
+            vEl = compLocalScreenEl;
+          }
         }
-      });
-      return list;
-    };
-    const tileVideo = (t) => {
-      if (t.kind === 'local') return localVideo.value;
-      if (t.kind === 'camera') return remoteVideoRefs[t.id];
-      return remoteScreenRefs[t.id];
+        return {
+          presenterName: props.currentUser?.first_name || props.currentUser?.username || 'You',
+          videoEl: vEl || localScreenVideo.value || compLocalScreenEl
+        };
+      }
+
+      // 2. Presenter is a remote participant
+      for (const p of remoteParticipants.value) {
+        const uid = String(p.id);
+        if (remoteScreenOn.value[uid]) {
+          let vEl = remoteScreenRefs[uid];
+          const stream = remoteScreenStreams[uid];
+          if (stream && (!vEl || !vEl.videoWidth || vEl.readyState < 2)) {
+            if (!compRemoteScreenEls[uid]) {
+              compRemoteScreenEls[uid] = document.createElement('video');
+              compRemoteScreenEls[uid].muted = true;
+              compRemoteScreenEls[uid].autoplay = true;
+              compRemoteScreenEls[uid].playsInline = true;
+            }
+            const fallbackEl = compRemoteScreenEls[uid];
+            if (fallbackEl.srcObject !== stream) {
+              fallbackEl.srcObject = stream;
+              fallbackEl.play().catch(() => {});
+            }
+            if (fallbackEl.videoWidth && fallbackEl.readyState >= 2) {
+              vEl = fallbackEl;
+            }
+          }
+          return {
+            presenterName: p.first_name || p.username || 'Participant',
+            videoEl: vEl || remoteScreenRefs[uid] || compRemoteScreenEls[uid]
+          };
+        }
+      }
+      return null;
     };
 
-    let lastDraw = 0;
-    const FRAME_INTERVAL = 1000 / 20; // 20 FPS (50ms) to cap CPU/GPU and prevent page timeouts
+    const drawCompTile = (ctx, p, x, y, w, h, isSidebar = false) => {
+      if (w <= 0 || h <= 0) return;
+      ctx.save();
 
-    const draw = (timestamp) => {
-      if (!compCanvas) return;
-      compRaf = requestAnimationFrame(draw);
-      if (timestamp && (timestamp - lastDraw < FRAME_INTERVAL)) return;
-      lastDraw = timestamp || performance.now();
+      // Card background
+      drawRoundedRect(ctx, x, y, w, h, 10);
+      ctx.fillStyle = '#11161d';
+      ctx.fill();
+
+      let videoDrawn = false;
+      if (p.isVideoOn && p.videoEl && p.videoEl.videoWidth && p.videoEl.readyState >= 2) {
+        try {
+          ctx.save();
+          drawRoundedRect(ctx, x, y, w, h, 10);
+          ctx.clip();
+          const vr = p.videoEl.videoWidth / p.videoEl.videoHeight;
+          const cr = w / h;
+          let dw, dh;
+          if (vr > cr) { dh = h; dw = h * vr; } else { dw = w; dh = w / vr; }
+          ctx.drawImage(p.videoEl, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          ctx.restore();
+          videoDrawn = true;
+        } catch (_) {}
+      }
+
+      if (!videoDrawn) {
+        const cx = x + w / 2;
+        const cy = y + (isSidebar ? h / 2 - 4 : h / 2 - 6);
+        const rad = Math.min(w * 0.22, h * 0.28, isSidebar ? 28 : 46);
+
+        if (p.isSpeaking) {
+          ctx.strokeStyle = '#22c55e';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad + 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const img = getCompAvatarImg(p.profilePic);
+        if (img) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(img, cx - rad, cy - rad, rad * 2, rad * 2);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = getCompAvatarColor(p.name);
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `bold ${Math.max(14, Math.round(rad * 0.85))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText((p.name || '?').slice(0, 1).toUpperCase(), cx, cy);
+        }
+      }
+
+      // Active speaker outline
+      if (p.isSpeaking) {
+        drawRoundedRect(ctx, x + 1, y + 1, w - 2, h - 2, 10);
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else {
+        drawRoundedRect(ctx, x, y, w, h, 10);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Hand raised badge in top-right
+      if (p.handRaised) {
+        const badgeW = isSidebar ? 32 : 84;
+        const badgeH = 22;
+        const bx = x + w - badgeW - 8;
+        const by = y + 8;
+        drawRoundedRect(ctx, bx, by, badgeW, badgeH, 6);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isSidebar ? '✋' : '✋ Hand', bx + badgeW / 2, by + badgeH / 2);
+      }
+
+      // Name pill in bottom-left
+      const namePillH = 22;
+      const namePillW = Math.min(w - 16, isSidebar ? 180 : 260);
+      const nx = x + 8;
+      const ny = y + h - namePillH - 8;
+      drawRoundedRect(ctx, nx, ny, namePillW, namePillH, 6);
+      ctx.fillStyle = 'rgba(13, 17, 23, 0.82)';
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '500 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const prefix = p.isHost ? '⭐ ' : '';
+      const muteIcon = p.isMuted ? ' 🔇' : (p.isSpeaking ? ' 🔊' : '');
+      const maxChars = isSidebar ? 14 : 22;
+      const displayName = prefix + (p.name.length > maxChars ? p.name.slice(0, maxChars) + '…' : p.name) + muteIcon;
+      ctx.fillText(displayName, nx + 7, ny + namePillH / 2);
+
+      ctx.restore();
+    };
+
+    const draw = () => {
+      if (!compCanvas || !compCtx2d) return;
 
       const ctx = compCtx2d;
       const W = compCanvas.width, H = compCanvas.height;
-      ctx.fillStyle = '#0d1117';
+
+      // Base background
+      ctx.fillStyle = '#0a0d14';
       ctx.fillRect(0, 0, W, H);
-      const list = tiles();
-      const n = Math.max(list.length, 1);
-      const cols = Math.ceil(Math.sqrt(n));
-      const rows = Math.ceil(n / cols);
-      const cw = W / cols, ch = H / rows;
-      list.forEach((t, i) => {
-        const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
-        const el = tileVideo(t);
-        let drawn = false;
-        if (el && el.videoWidth && el.readyState >= 2) {
+
+      // 1. Header Bar
+      ctx.fillStyle = '#0d1117';
+      ctx.fillRect(0, 0, W, 44);
+      ctx.strokeStyle = '#21262d';
+      ctx.beginPath();
+      ctx.moveTo(0, 44);
+      ctx.lineTo(W, 44);
+      ctx.stroke();
+
+      // REC Badge
+      drawRoundedRect(ctx, 16, 10, 68, 24, 12);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.15)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.4)';
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(28, 22, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('REC', 38, 22);
+
+      // Title & Timer
+      ctx.fillStyle = '#e6edf3';
+      ctx.font = 'bold 14px sans-serif';
+      const titleText = String(props.space?.title || 'NexFi Talk').slice(0, 36);
+      ctx.fillText(titleText, 96, 22);
+
+      ctx.fillStyle = '#8b949e';
+      ctx.font = '500 13px monospace';
+      ctx.fillText(formattedTime.value || '00:00', 106 + ctx.measureText(titleText).width, 22);
+
+      const participants = getCompParticipants();
+      ctx.fillStyle = '#8b949e';
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`👥 ${participants.length}`, W - 20, 22);
+
+      // 2. Active Screen Presentation Check
+      const activeScreen = getCompActiveScreen();
+
+      if (activeScreen) {
+        // Stage Presentation Mode
+        const sx = 12, sy = 52, sw = 948, sh = 656;
+
+        drawRoundedRect(ctx, sx, sy, sw, sh, 10);
+        ctx.fillStyle = '#05070a';
+        ctx.fill();
+
+        let screenDrawn = false;
+        const vEl = activeScreen.videoEl;
+        if (vEl && vEl.videoWidth && vEl.videoHeight) {
           try {
-            // contain-fit draw
-            const vr = el.videoWidth / el.videoHeight;
-            const cr = cw / ch;
+            ctx.save();
+            drawRoundedRect(ctx, sx, sy, sw, sh, 10);
+            ctx.clip();
+            const vr = vEl.videoWidth / vEl.videoHeight;
+            const cr = sw / sh;
             let dw, dh;
-            if (vr > cr) { dw = cw; dh = cw / vr; } else { dh = ch; dw = ch * vr; }
-            ctx.fillStyle = '#000';
-            ctx.fillRect(x, y, cw, ch);
-            ctx.drawImage(el, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh);
-            drawn = true;
-          } catch (_) { /* non-fatal */ }
+            if (vr > cr) { dw = sw; dh = sw / vr; } else { dh = sh; dw = sh * vr; }
+            ctx.drawImage(vEl, sx + (sw - dw) / 2, sy + (sh - dh) / 2, dw, dh);
+            ctx.restore();
+            screenDrawn = true;
+          } catch (e) {
+            console.warn('draw screen failed', e);
+          }
         }
-        if (!drawn) {
-          ctx.fillStyle = '#161b22';
-          ctx.fillRect(x + 2, y + 2, cw - 4, ch - 4);
+
+        if (!screenDrawn) {
           ctx.fillStyle = '#8b949e';
-          ctx.font = '28px sans-serif';
+          ctx.font = '16px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText((t.label || '?').slice(0, 1).toUpperCase(), x + cw / 2, y + ch / 2);
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`💻 Connecting to ${activeScreen.presenterName}'s screen...`, sx + sw / 2, sy + sh / 2);
         }
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(x + 2, y + ch - 30, Math.min(cw - 4, 260), 24);
-        ctx.fillStyle = '#fff';
-        ctx.font = '14px sans-serif';
+
+        drawRoundedRect(ctx, sx, sy, sw, sh, 10);
+        ctx.strokeStyle = '#30363d';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const badgeText = `💻 ${activeScreen.presenterName}'s screen`;
+        ctx.font = 'bold 12px sans-serif';
+        const badgeW = Math.min(ctx.measureText(badgeText).width + 24, 280);
+        const badgeH = 26;
+        drawRoundedRect(ctx, sx + 12, sy + 12, badgeW, badgeH, 6);
+        ctx.fillStyle = 'rgba(13, 17, 23, 0.88)';
+        ctx.fill();
+        ctx.fillStyle = '#58a6ff';
         ctx.textAlign = 'left';
-        ctx.fillText(String(t.label || '').slice(0, 28), x + 10, y + ch - 13);
-      });
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, sx + 22, sy + 12 + badgeH / 2);
+
+        // Sidebar filmstrip
+        const fx = 972, fy = 52, fw = 296, fh = 656;
+        const maxSidebar = 5;
+        const visibleParticipants = participants.slice(0, maxSidebar);
+        const count = Math.max(1, visibleParticipants.length);
+        const gap = 8;
+        const totalGaps = (count - 1) * gap;
+        const ph = Math.min(150, Math.floor((fh - totalGaps) / count));
+
+        visibleParticipants.forEach((p, idx) => {
+          const py = fy + idx * (ph + gap);
+          drawCompTile(ctx, p, fx, py, fw, ph, true);
+        });
+
+      } else {
+        // Dynamic Grid Mode
+        const gx = 16, gy = 56, gw = 1248, gh = 648;
+        const n = Math.max(participants.length, 1);
+
+        let cols, rows;
+        if (n === 1) { cols = 1; rows = 1; }
+        else if (n === 2) { cols = 2; rows = 1; }
+        else if (n <= 4) { cols = 2; rows = 2; }
+        else if (n <= 6) { cols = 3; rows = 2; }
+        else { cols = 3; rows = 3; }
+
+        const gap = 12;
+        const cw = Math.floor((gw - (cols - 1) * gap) / cols);
+        const ch = Math.floor((gh - (rows - 1) * gap) / rows);
+
+        participants.forEach((p, i) => {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          if (row >= rows) return;
+
+          let offsetX = 0;
+          const itemsInThisRow = Math.min(cols, n - row * cols);
+          if (itemsInThisRow < cols) {
+            offsetX = Math.floor(((cols - itemsInThisRow) * (cw + gap)) / 2);
+          }
+
+          const x = gx + col * (cw + gap) + offsetX;
+          const y = gy + row * (ch + gap);
+          drawCompTile(ctx, p, x, y, cw, ch, false);
+        });
+      }
+
+      // 3. Floating Reactions
+      if (activeReactions.value && activeReactions.value.length > 0) {
+        const now = Date.now();
+        activeReactions.value.forEach(r => {
+          const age = now - (r.createdAt || r.id);
+          if (age < 0 || age > 3500) return;
+          const progress = age / 3500;
+          const rx = (r.left / 100) * W;
+          const ry = H - 80 - (progress * 420);
+          const alpha = Math.max(0, 1 - Math.pow(progress, 1.8));
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `${r.size || 34}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(r.emoji, rx, ry);
+
+          if (r.username && r.isLead) {
+            ctx.font = 'bold 11px sans-serif';
+            const tw = ctx.measureText(r.username).width;
+            drawRoundedRect(ctx, rx - tw / 2 - 5, ry + 16, tw + 10, 18, 4);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(r.username, rx, ry + 25);
+          }
+          ctx.restore();
+        });
+      }
+
+      // 4. Activity & Chat Notification Toasts (bottom-left)
+      const now = Date.now();
+      const activeToasts = compEventToasts.filter(t => now - t.time < 5000);
+      if (activeToasts.length > 0) {
+        const recent = activeToasts.slice(-3);
+        recent.forEach((t, idx) => {
+          const age = now - t.time;
+          const alpha = age > 4000 ? Math.max(0, (5000 - age) / 1000) : 1;
+          const toastY = H - 42 - (recent.length - 1 - idx) * 32;
+
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = '500 12px sans-serif';
+          const fullText = `${t.icon}  ${t.text}`;
+          const tw = Math.min(ctx.measureText(fullText).width + 24, 460);
+          const tx = 20;
+
+          drawRoundedRect(ctx, tx, toastY, tw, 26, 6);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fullText, tx + 10, toastY + 13);
+          ctx.restore();
+        });
+      }
     };
-    draw();
+
+    let lastDraw = 0;
+    const FRAME_INTERVAL = 1000 / 20; // 50ms (20 FPS)
+
+    const tick = () => {
+      if (!compCanvas || !compCtx2d) return;
+      const now = performance.now();
+      if (now - lastDraw < FRAME_INTERVAL - 5) return;
+      lastDraw = now;
+      try {
+        draw();
+      } catch (err) {
+        console.warn('comp draw error', err);
+      }
+    };
+
+    const animLoop = () => {
+      if (!compCanvas) return;
+      compRaf = requestAnimationFrame(animLoop);
+      tick();
+    };
+    compRaf = requestAnimationFrame(animLoop);
+
+    // Continuous interval guarantees frames keep flowing even if user minimizes tab or shares another window
+    compDrawTimer = setInterval(() => {
+      if (!compCanvas) return;
+      tick();
+    }, 50);
 
     const out = compCanvas.captureStream(20);
     compDest.stream.getAudioTracks().forEach(t => out.addTrack(t));
@@ -3290,6 +4110,10 @@ onUnmounted(() => {
   window.removeEventListener('space:reaction', handleReaction);
   window.removeEventListener('join_request', handleJoinRequest);
   window.removeEventListener('join_request_status', handleJoinRequestStatus);
+  window.removeEventListener('socket:reconnected', handleSocketReconnected);
+  window.removeEventListener('space:lobby_updated', handleLobbyUpdated);
+  window.removeEventListener('beforeunload', handleWindowUnload);
+  window.removeEventListener('pagehide', handleWindowUnload);
 });
 
 watch(() => props.space, async (newSpace, oldSpace) => {
@@ -3321,8 +4145,8 @@ watch(() => props.isOpen, (open) => {
 });
 
 const getAvatarUrl = (path) => {
-  if (!path) return 'https://ionicframework.com/docs/img/demos/avatar.svg';
-  if (path.startsWith('http')) return path;
+  if (!path || path === 'null' || path === 'undefined') return '';
+  if (path.startsWith('http') || path.startsWith('data:')) return path;
   return `${API_URL}${path.startsWith('/') ? '' : '/'}${path}`;
 };
 
@@ -3405,20 +4229,54 @@ const toggleCamera = async () => {
 const toggleScreenShare = async () => {
     try {
       if (!isScreenSharing.value) {
-        screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+          const isNotSecure = typeof window !== 'undefined' && !window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
+          if (isNotSecure) {
+            alert('Screen sharing requires a secure context (HTTPS or localhost).\n\nPlease open this meeting via HTTPS or directly on http://localhost:5173/rooms to present.');
+          } else {
+            alert('Screen sharing is not supported by your current browser.');
+          }
+          return;
+        }
+
+        screenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { cursor: 'always' },
+          audio: false
+        });
+
+        if (!screenStream || !screenStream.getVideoTracks().length) return;
+
         isScreenSharing.value = true;
-        // Publish the screen track to every peer (arrives as a second
-        // stream group remote-side and renders in the screen tile).
+        addCompToast('💻', 'You started presenting');
+
+        // Render preview on presenter's card
+        await nextTick();
+        if (localScreenVideo.value) {
+          localScreenVideo.value.srcObject = screenStream;
+          localScreenVideo.value.play().catch(() => {});
+        }
+
+        // Notify peers immediately via socket signal AND state
+        meshSend('all', 'screen_state', { is_sharing: true });
+        syncState({ is_screen_sharing: true });
+
+        // Publish the screen track to every peer
         await renegotiateAll();
-        screenStream.getVideoTracks()[0].onended = () => {
+
+        const screenTrack = screenStream.getVideoTracks()[0];
+        screenTrack.onended = () => {
            stopScreenShare();
         };
       } else {
         stopScreenShare();
       }
-      syncState();
     } catch (err) {
+       if (err.name === 'NotAllowedError') {
+         console.log('Screen sharing cancelled by user');
+         return;
+       }
        console.error('Screen sharing error:', err);
+       alert('Screen sharing failed: ' + (err.message || err.name));
     }
 };
 
@@ -3426,25 +4284,37 @@ const stopScreenShare = async () => {
   if (screenStream) {
     const tracks = screenStream.getVideoTracks();
     // Detach from all peer connections so remotes drop the screen tile
-    Object.values(peerConnections).forEach(pc => {
-      pc.getSenders().forEach(sender => {
-        if (sender.track && tracks.includes(sender.track)) {
-          try { pc.removeTrack(sender); } catch (_) { /* non-fatal */ }
+    for (const pc of Object.values(peerConnections)) {
+      for (const sender of pc.getSenders()) {
+        if (sender._nexfiKind === 'screen' || (sender.track && tracks.includes(sender.track))) {
+          try { await sender.replaceTrack(null); } catch (_) { /* non-fatal */ }
+          const tc = pc.getTransceivers ? pc.getTransceivers().find(t => t.sender === sender) : null;
+          if (tc) {
+            try { tc.direction = 'inactive'; } catch (_) {}
+          }
         }
-      });
-    });
+      }
+    }
     try { tracks.forEach(t => t.stop()); } catch (_) { /* non-fatal */ }
     screenStream = null;
   }
+  if (localScreenVideo.value) {
+    localScreenVideo.value.srcObject = null;
+  }
   if (isScreenSharing.value) {
     isScreenSharing.value = false;
+    addCompToast('⏹️', 'You stopped presenting');
+    meshSend('all', 'screen_state', { is_sharing: false });
+    syncState({ is_screen_sharing: false });
     await renegotiateAll();
-    syncState();
   }
 };
 
 const toggleHand = () => {
     handRaised.value = !handRaised.value;
+    if (handRaised.value) {
+      addCompToast('✋', 'You raised your hand');
+    }
     syncState();
 };
 
@@ -3476,20 +4346,42 @@ const confirmEnd = () => {
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 .audio-space-modal {
-  --background: #0d1117;
-  --height: 100%;
-  --width: 100%;
+  --background: #0d1117 !important;
+  --height: 100vh !important;
+  --width: 100vw !important;
+  --max-width: 100vw !important;
+  --max-height: 100vh !important;
+  --border-radius: 0px !important;
   font-family: 'Inter', sans-serif;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 99999 !important;
 }
 
 .space-container {
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
   display: flex;
   flex-direction: column;
   background: #0d1117;
   color: #fff;
   overflow: hidden;
-  position: relative;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
 }
 
 /* Header */
@@ -3560,38 +4452,165 @@ const confirmEnd = () => {
 .btn-label { font-size: 12px; margin-left: 4px; font-weight: 600; }
 
 /* Main Content */
-.main-content {
+.space-main-content {
   flex: 1;
   display: flex;
   overflow: hidden;
   position: relative;
+  width: 100vw;
+  height: calc(100vh - 60px);
+  min-height: 0;
+  max-width: 100vw;
 }
 
 .meeting-viewport {
   flex: 1;
-  display: grid;
-  padding: 16px;
+  display: flex;
+  padding: 16px 20px 88px;
   gap: 16px;
-  align-content: stretch;
-  grid-auto-rows: minmax(0, 1fr);
-  transition: all 0.3s ease;
-  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  transition: padding-right 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.meeting-viewport.sidebar-open {
+  padding-right: 380px;
 }
 
-.grid-1 { grid-template-columns: 1fr; max-width: 800px; margin: 0 auto; width: 100%; }
-.grid-2 { grid-template-columns: 1fr 1fr; }
-.grid-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
-.grid-6 { grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; }
-.grid-many { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+/* 1 Participant: Hero centered tile */
+.meeting-viewport.grid-1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.meeting-viewport.grid-1 .participant-tile {
+  width: 100%;
+  max-width: min(960px, calc((100vh - 190px) * (16 / 9)));
+  max-height: calc(100vh - 190px);
+  aspect-ratio: 16 / 9;
+}
+.meeting-viewport.grid-1.sidebar-open .participant-tile {
+  max-width: min(880px, calc(100vw - 420px), calc((100vh - 190px) * (16 / 9)));
+}
+
+/* 2 Participants: Side by side (16:9 widescreen cards) */
+.meeting-viewport.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 1fr;
+  gap: 16px;
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: min(1560px, calc(((100vh - 190px) * (16 / 9) * 2) + 32px));
+  margin: auto;
+}
+.meeting-viewport.grid-2 .participant-tile {
+  width: 100%;
+  max-width: min(720px, calc((100vh - 190px) * (16 / 9)));
+  max-height: calc(100vh - 190px);
+  aspect-ratio: 16 / 9;
+}
+.meeting-viewport.grid-2.sidebar-open .participant-tile {
+  max-width: min(640px, calc((100vw - 440px) / 2), calc((100vh - 190px) * (16 / 9)));
+}
+
+/* 3 Participants: 2 top, 1 centered bottom */
+.meeting-viewport.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: min(1560px, calc(((100vh - 210px) / 2 * (16 / 9) * 2) + 32px));
+  margin: auto;
+}
+.meeting-viewport.grid-3 > .participant-tile:last-child {
+  grid-column: 1 / -1;
+  max-width: min(680px, calc((100vh - 210px) / 2 * (16 / 9)));
+  margin: auto;
+}
+.meeting-viewport.grid-3 .participant-tile {
+  width: 100%;
+  max-width: min(680px, calc((100vh - 210px) / 2 * (16 / 9)));
+  max-height: calc((100vh - 210px) / 2);
+  aspect-ratio: 16 / 9;
+}
+
+/* 4 Participants: 2x2 */
+.meeting-viewport.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: center;
+  justify-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: min(1560px, calc(((100vh - 210px) / 2 * (16 / 9) * 2) + 32px));
+  margin: auto;
+}
+.meeting-viewport.grid-4 .participant-tile {
+  width: 100%;
+  max-width: min(680px, calc((100vh - 210px) / 2 * (16 / 9)));
+  max-height: calc((100vh - 210px) / 2);
+  aspect-ratio: 16 / 9;
+}
+
+/* 5 or 6 Participants: 3x2 */
+.meeting-viewport.grid-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  height: 100%;
+  max-width: 1680px;
+  margin: auto;
+}
+.meeting-viewport.grid-6 .participant-tile {
+  max-height: calc((100vh - 210px) / 2);
+}
+
+/* 7+ Participants: auto-fit responsive grid */
+.meeting-viewport.grid-many {
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  grid-auto-rows: minmax(180px, 1fr);
+  width: 100%;
+  height: 100%;
+  max-width: 1800px;
+  overflow-y: auto;
+  align-content: start;
+}
 
 .sidebar-panel {
-  width: 320px;
-  background: #161b22;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 360px;
+  max-width: 100vw;
+  background: #121721;
   border-left: 1px solid #30363d;
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
-  z-index: 5;
+  z-index: 35;
 }
 
 .sidebar-header {
@@ -3619,8 +4638,24 @@ const confirmEnd = () => {
 .p-actions { display: flex; gap: 4px; margin-left: 8px; }
 
 /* Chat */
-.chat-body { padding: 0; }
-.chat-messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.chat-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  height: 100%;
+  min-height: 0;
+}
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
 .empty-chat { text-align: center; color: #8b949e; margin-top: 40px; font-size: 14px; }
 .empty-chat ion-icon { font-size: 40px; margin-bottom: 12px; opacity: 0.5; }
 .chat-message { display: flex; flex-direction: column; align-items: flex-start; max-width: 90%; }
@@ -3630,26 +4665,77 @@ const confirmEnd = () => {
 .msg-time { font-size: 11px; color: #8b949e; }
 .msg-bubble { background: #21262d; padding: 8px 12px; border-radius: 0 12px 12px 12px; font-size: 14px; line-height: 1.4; color: #c9d1d9; word-break: break-word; }
 .my-message .msg-bubble { background: #1f6feb; color: #fff; border-radius: 12px 0 12px 12px; }
-.chat-input-area { padding: 12px 16px; border-top: 1px solid #30363d; display: flex; gap: 8px; background: #161b22; }
-.chat-input { flex: 1; background: #0d1117; border: 1px solid #30363d; border-radius: 20px; padding: 8px 16px; color: #e6edf3; font-size: 14px; outline: none; }
+.chat-input-area {
+  flex-shrink: 0;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #30363d;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #161b22;
+  box-sizing: border-box;
+  width: 100%;
+}
+.chat-input {
+  flex: 1;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 20px;
+  padding: 10px 16px;
+  color: #e6edf3;
+  font-size: 14px;
+  outline: none;
+  min-width: 0;
+  transition: border-color 0.2s;
+}
 .chat-input:focus { border-color: #58a6ff; }
-.send-btn { background: #1f6feb; color: #fff; border: none; width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.2s; }
-.send-btn:disabled { background: #30363d; color: #8b949e; cursor: not-allowed; }
+.send-btn {
+  background: #1f6feb;
+  color: #fff;
+  border: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s;
+}
+.send-btn ion-icon { font-size: 18px; }
+.send-btn:disabled { background: #21262d; color: #8b949e; border: 1px solid #30363d; cursor: not-allowed; }
+.send-btn:not(:disabled):hover { background: #388bfd; transform: scale(1.05); }
 
 /* Participant Tiles */
 .participant-tile {
-  background: #21262d;
-  border-radius: 12px;
+  background: radial-gradient(135% 120% at 50% 10%, #1c2436 0%, #0d121d 100%);
+  border-radius: 18px;
   overflow: hidden;
   position: relative;
-  transition: all 0.2s ease;
-  aspect-ratio: 16/9;
-  height: 100%;
-  min-height: 0;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
   min-width: 0;
-  border: 3px solid transparent;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  margin: auto;
 }
-.participant-tile.is-speaking { border-color: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.4); }
+.participant-tile:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.participant-tile.is-speaking {
+  border-color: #10b981 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.4), 0 14px 40px rgba(0, 0, 0, 0.6);
+}
 
 .video-wrapper { width: 100%; height: 100%; position: relative; display: flex; align-items: center; justify-content: center; }
 .video-wrapper video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
@@ -3659,6 +4745,29 @@ const confirmEnd = () => {
   display: flex; align-items: center; gap: 6px;
   background: rgba(13, 17, 23, 0.75); padding: 4px 10px; border-radius: 6px;
   font-size: 12px; font-weight: 600; color: #7dd3fc; pointer-events: none;
+}
+.sharing-label.presenter-label {
+  pointer-events: auto;
+  background: rgba(14, 165, 233, 0.9);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.35);
+}
+.stop-present-pill {
+  background: #ef4444;
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: 6px;
+  transition: all 0.15s ease;
+}
+.stop-present-pill:hover {
+  background: #dc2626;
+  transform: scale(1.04);
 }
 
 /* ── Breakout rooms ── */
@@ -3832,6 +4941,160 @@ const confirmEnd = () => {
   border-radius: 10px; padding: 13px; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 
+/* ── Pre-join status & privacy badges ── */
+.prejoin-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 20px;
+  margin-bottom: 8px;
+}
+
+.prejoin-privacy-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #30363d;
+  color: #8b949e;
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+.prejoin-privacy-notice ion-icon {
+  font-size: 16px;
+  color: #3fb950;
+  flex-shrink: 0;
+}
+
+.pulse-dot-amber {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
+  animation: amberPulse 1.8s infinite;
+}
+@keyframes amberPulse {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+
+/* ── Fallback Letter Avatars (No broken images) ── */
+.avatar-letter {
+  width: clamp(72px, 24%, 128px);
+  aspect-ratio: 1/1;
+  border-radius: 50%;
+  background: #21262d;
+  border: 2px solid #30363d;
+  color: #f0f6fc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(26px, 6vw, 44px);
+  font-weight: 700;
+  user-select: none;
+}
+.avatar-fallback.is-speaking .avatar-letter {
+  border-color: #10b981;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.55);
+}
+
+.avatar-letter-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #f0f6fc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* ── Header lobby tag ── */
+.lobby-count-tag {
+  margin-left: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+/* ── Sidebar sections: In Meeting vs Getting Ready (Lobby) ── */
+.sidebar-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8b949e;
+  padding: 10px 14px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sidebar-lobby-section {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #21262d;
+}
+.lobby-badge-tag {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  font-weight: 600;
+}
+.lobby-user-item {
+  opacity: 0.88;
+}
+.p-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.lobby-pulse-dot {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0d1117;
+  animation: amberPulse 1.8s infinite;
+}
+.p-lobby-hint {
+  font-size: 11px;
+  color: #8b949e;
+  margin-top: 2px;
+}
+.lobby-status-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+}
+
 /* ── Live polls ── */
 .poll-create { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 12px; margin-bottom: 4px; }
 .poll-q-input, .poll-opt-input {
@@ -3916,15 +5179,15 @@ const confirmEnd = () => {
   transform: scale(1.08);
 }
 .avatar-fallback.is-speaking img {
-  border-color: #6366f1;
-  box-shadow: 0 0 28px rgba(99, 102, 241, 0.65);
+  border-color: #10b981;
+  box-shadow: 0 0 24px rgba(16, 185, 129, 0.55);
 }
 .avatar-pulse-ring {
   position: absolute;
   width: clamp(84px, 28%, 148px);
   height: clamp(84px, 28%, 148px);
   border-radius: 50%;
-  border: 2px solid rgba(99, 102, 241, 0.8);
+  border: 2px solid rgba(16, 185, 129, 0.65);
   animation: avatarPulse 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
   pointer-events: none;
 }
@@ -3938,7 +5201,7 @@ const confirmEnd = () => {
   bottom: -4px;
   background: rgba(15, 23, 42, 0.9);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(99, 102, 241, 0.5);
+  border: 1px solid rgba(16, 185, 129, 0.4);
   border-radius: 12px;
   padding: 3px 8px;
   display: flex;
@@ -3950,34 +5213,83 @@ const confirmEnd = () => {
   display: block;
   width: 3px;
   height: 12px;
-  background: #818cf8;
+  background: #10b981;
   border-radius: 2px;
   animation: waveBar 0.8s ease-in-out infinite alternate;
 }
-.audio-waves span:nth-child(2) { animation-delay: 0.25s; height: 16px; background: #a855f7; }
-.audio-waves span:nth-child(3) { animation-delay: 0.5s; height: 10px; background: #ec4899; }
+.audio-waves span:nth-child(2) { animation-delay: 0.25s; height: 16px; background: #34d399; }
+.audio-waves span:nth-child(3) { animation-delay: 0.5s; height: 10px; background: #6ee7b7; }
 @keyframes waveBar {
   0% { transform: scaleY(0.3); }
   100% { transform: scaleY(1.3); }
 }
 
 .tile-overlays {
-  position: absolute; inset: 0; pointer-events: none;
-  display: flex; flex-direction: column; justify-content: space-between; padding: 12px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
 }
 .participant-label {
-  align-self: flex-start; margin-top: auto;
-  background: rgba(0,0,0,0.6); backdrop-filter: blur(4px);
-  padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 500;
-  display: flex; align-items: center; gap: 6px; color: #fff;
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f8fafc;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  max-width: calc(100% - 90px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.role-icon { font-size: 12px; }
+.role-icon { font-size: 13px; }
 .role-icon.host { color: #f59e0b; }
 
-.tile-badges { align-self: flex-end; display: flex; gap: 6px; margin-bottom: auto; }
-.badge { width: 28px; height: 28px; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 14px; }
-.hand-badge { color: #f59e0b; background: #fff; }
-.mute-badge { color: #ef4444; }
+.tile-badges {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  pointer-events: auto;
+}
+.badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+.hand-badge {
+  color: #1e1e1e;
+  background: #f59e0b;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.5);
+  animation: floatHand 1.5s ease-in-out infinite alternate;
+}
+@keyframes floatHand {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-4px); }
+}
+.mute-badge {
+  color: #fff;
+  background: #ef4444;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
 
 .host-controls-overlay {
   position: absolute; top: 12px; left: 12px; display: none; gap: 8px; z-index: 10;
@@ -4011,11 +5323,14 @@ const confirmEnd = () => {
   z-index: 30;
   display: flex;
   justify-content: center;
-  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
   background: none;
   border-top: none;
   pointer-events: none;
-  transition: opacity var(--nx-dur-med, 0.25s) ease, transform var(--nx-dur-med, 0.25s) ease;
+  transition: right 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity var(--nx-dur-med, 0.25s) ease, transform var(--nx-dur-med, 0.25s) ease;
+}
+.meeting-controls-wrapper.with-sidebar {
+  right: 360px;
 }
 .meeting-controls-wrapper > * {
   pointer-events: auto;
@@ -4023,60 +5338,255 @@ const confirmEnd = () => {
 /* Meet-style idle fade: the bar hides until you move the mouse / touch */
 .meeting-controls-wrapper.controls-hidden {
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(12px);
   pointer-events: none !important;
 }
 .meeting-controls-wrapper.controls-hidden > * {
   pointer-events: none !important;
 }
-.meeting-controls {
-  background: rgba(22, 27, 34, 0.94);
-  border: 1px solid #3d444d;
-  border-radius: 28px;
-  padding: 8px 14px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-  width: 100%;
-  max-width: 1100px;
+
+/* Floating in-call message toast (pops up for 3 seconds) */
+.floating-chat-toast {
+  position: absolute;
+  bottom: 84px;
+  left: 24px;
+  max-width: min(380px, calc(100vw - 48px));
+  background: rgba(18, 23, 33, 0.95);
+  border: 1px solid rgba(88, 166, 255, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  z-index: 45;
+  transition: transform 0.2s ease, border-color 0.2s ease;
 }
-@supports (backdrop-filter: blur(16px)) {
+.floating-chat-toast:hover {
+  border-color: #58a6ff;
+  transform: translateY(-2px);
+}
+.fct-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #21262d;
+  border: 1px solid #30363d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: #f0f6fc;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.fct-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fct-body {
+  flex: 1;
+  min-width: 0;
+}
+.fct-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.fct-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e6edf3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fct-tag {
+  font-size: 10px;
+  color: #58a6ff;
+  background: rgba(88, 166, 255, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.fct-msg {
+  font-size: 13px;
+  color: #c9d1d9;
+  line-height: 1.35;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fct-close {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  font-size: 18px;
+  padding: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.fct-close:hover {
+  color: #f0f6fc;
+  background: rgba(255, 255, 255, 0.1);
+}
+.chat-toast-anim-enter-active, .chat-toast-anim-leave-active {
+  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.chat-toast-anim-enter-from, .chat-toast-anim-leave-to {
+  opacity: 0;
+  transform: translateY(12px) scale(0.96);
+}
+
+.meeting-controls {
+  background: rgba(15, 20, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 40px;
+  padding: 8px 18px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+  gap: 12px;
+}
+@supports (backdrop-filter: blur(20px)) {
   .meeting-controls {
-    backdrop-filter: blur(16px) saturate(1.2);
-    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    backdrop-filter: blur(20px) saturate(1.3);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
   }
 }
-.meeting-controls { display: flex; justify-content: space-between; align-items: center; max-width: 1200px; margin: 0 auto; width: 100%; }
 
-.controls-left, .controls-right { display: flex; gap: 8px; flex: 1; align-items: center; }
-.controls-right { justify-content: flex-end; }
+.controls-left {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 110px;
+}
+.controls-right {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: 0 0 auto;
+  min-width: 110px;
+  justify-content: flex-end;
+}
 .controls-center {
-  display: flex; gap: 12px; justify-content: center; align-items: center; flex: 2;
-  max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 2px;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  flex: 1 1 auto;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
 }
 .controls-center::-webkit-scrollbar { display: none; }
 .controls-center .ctrl-btn { flex-shrink: 0; }
 
-.meeting-time { font-size: 14px; font-weight: 500; color: #e6edf3; }
+.room-status-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  max-width: 180px;
+}
+.live-dot-mini {
+  width: 7px;
+  height: 7px;
+  background: #10b981;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #10b981;
+  flex-shrink: 0;
+}
+.room-chip-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-.ctrl-btn { width: 44px; height: 44px; border-radius: 50%; border: none; background: #30363d; color: #e6edf3; font-size: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.2s; }
-.ctrl-btn:hover { background: #484f58; }
-.ctrl-btn.danger { background: #da3633; color: #fff; }
-.ctrl-btn.danger:hover { background: #b3261e; }
-.ctrl-btn.active-share { background: #58a6ff; color: #000; }
-.ctrl-btn.active-hand { background: #f59e0b; color: #000; }
+.ctrl-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.2);
+  transform: translateY(-2px);
+}
+.ctrl-btn.danger {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+}
+.ctrl-btn.danger:hover {
+  background: #dc2626;
+  border-color: #dc2626;
+}
+.ctrl-btn.active-share {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.4);
+}
+.ctrl-btn.active-hand {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #000;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4);
+}
 
-.end-btn, .leave-btn { width: auto; padding: 0 16px; border-radius: 24px; font-size: 24px; }
-.end-btn { background: #da3633; color: #fff; }
-.end-btn:hover { background: #b3261e; }
-.leave-btn { background: #30363d; color: #e6edf3; }
+.end-btn, .leave-btn {
+  background: #ef4444 !important;
+  border-color: #ef4444 !important;
+  color: #fff !important;
+  box-shadow: 0 4px 16px rgba(239, 68, 68, 0.45);
+}
+.end-btn:hover, .leave-btn:hover {
+  background: #dc2626 !important;
+}
 
-/* Labeled action pills: icon + text so Mute / End / Leave are unmistakable */
+/* Labeled action pills */
 .labeled-btn {
   width: auto;
   height: 44px;
   padding: 0 16px 0 12px;
   border-radius: 22px;
   gap: 7px;
-  font-size: 20px;
+  font-size: 19px;
 }
 .ctrl-label {
   font-size: 13px;
@@ -4084,392 +5594,6 @@ const confirmEnd = () => {
   letter-spacing: 0.2px;
   white-space: nowrap;
 }
-
-.reactions-container { position: relative; }
-.reactions-popup {
-  position: absolute;
-  bottom: 56px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(22, 27, 34, 0.96);
-  backdrop-filter: blur(16px);
-  border: 1px solid #3d444d;
-  border-radius: 16px;
-  padding: 12px;
-  box-shadow: 0 16px 36px rgba(0,0,0,0.65);
-  z-index: 100;
-}
-.genz-popup {
-  width: 280px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.popup-section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: #8b949e;
-}
-.popup-sub {
-  font-size: 9px;
-  color: #58a6ff;
-  font-weight: 500;
-}
-.sfx-vol-badge {
-  font-size: 10px;
-  color: #4ade80;
-  background: rgba(74, 222, 128, 0.15);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-.emoji-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-}
-.reaction-btn {
-  background: none;
-  border: none;
-  font-size: 24px;
-  cursor: pointer;
-  padding: 4px;
-  transition: 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-  border-radius: 8px;
-}
-.reaction-btn:hover {
-  background: #30363d;
-  transform: scale(1.3);
-}
-.popup-divider {
-  height: 1px;
-  background: #30363d;
-  margin: 4px 0;
-}
-.soundboard-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.sfx-btn {
-  background: #21262d;
-  border: 1px solid #30363d;
-  color: #e6edf3;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  transition: all 0.15s ease;
-}
-.sfx-btn:hover {
-  background: #30363d;
-  border-color: #6366f1;
-  color: #fff;
-  transform: translateY(-1px);
-}
-.sfx-btn:active {
-  transform: scale(0.96);
-}
-
-/* Clip Button */
-.clip-btn {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.2), rgba(168, 85, 247, 0.2));
-  border: 1px solid rgba(236, 72, 153, 0.4);
-  color: #f472b6;
-}
-.clip-btn:hover {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.35), rgba(168, 85, 247, 0.35));
-  border-color: #ec4899;
-  color: #fff;
-}
-.clip-icon {
-  font-size: 16px;
-}
-
-/* Focus Lounge Pill in Header */
-.vibe-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  background: rgba(33, 38, 45, 0.85);
-  border: 1px solid #30363d;
-  border-radius: 20px;
-  color: #c9d1d9;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  height: 32px;
-}
-.vibe-pill-btn:hover {
-  background: #30363d;
-  color: #fff;
-}
-.vibe-pill-btn.vibe-on {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2));
-  border-color: #818cf8;
-  color: #c4b5fd;
-  box-shadow: 0 0 16px rgba(99, 102, 241, 0.25);
-}
-.vibe-mini-bars {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 10px;
-}
-.vibe-mini-bars i {
-  display: block;
-  width: 2px;
-  height: 8px;
-  background: #818cf8;
-  border-radius: 1px;
-  animation: vibeMini 0.7s infinite alternate;
-}
-.vibe-mini-bars i:nth-child(2) { animation-delay: 0.2s; height: 12px; background: #a855f7; }
-.vibe-mini-bars i:nth-child(3) { animation-delay: 0.4s; height: 6px; background: #ec4899; }
-@keyframes vibeMini { 0% { transform: scaleY(0.3); } 100% { transform: scaleY(1.2); } }
-
-/* Focus Lounge Modal */
-.vibe-modal-overlay, .roulette-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(10px);
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-.vibe-modal-card {
-  background: #161b22;
-  border: 1px solid #3d444d;
-  border-radius: 20px;
-  width: 100%;
-  max-width: 440px;
-  padding: 24px;
-  box-shadow: 0 24px 48px rgba(0,0,0,0.6);
-}
-.vibe-modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 8px;
-}
-.vibe-modal-badge {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  color: #818cf8;
-  background: rgba(99, 102, 241, 0.15);
-  padding: 2px 8px;
-  border-radius: 6px;
-  display: inline-block;
-  margin-bottom: 4px;
-}
-.vibe-modal-title h3 {
-  margin: 0;
-  font-size: 18px;
-  color: #fff;
-  font-weight: 700;
-}
-.vibe-close-btn {
-  background: none;
-  border: none;
-  color: #8b949e;
-  font-size: 18px;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-}
-.vibe-close-btn:hover { background: #21262d; color: #fff; }
-.vibe-desc {
-  font-size: 12px;
-  color: #8b949e;
-  margin: 0 0 16px;
-  line-height: 1.4;
-}
-.vibe-track-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-.vibe-track-btn {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  background: #21262d;
-  border: 1px solid #30363d;
-  border-radius: 12px;
-  color: #e6edf3;
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.2s ease;
-}
-.vibe-track-btn:hover {
-  background: #282e36;
-  border-color: #484f58;
-}
-.vibe-track-btn.vibe-selected {
-  border-color: #6366f1;
-  background: rgba(99, 102, 241, 0.1);
-}
-.vibe-track-btn.vibe-playing {
-  border-color: #a855f7;
-  box-shadow: 0 0 16px rgba(168, 85, 247, 0.2);
-}
-.track-icon { font-size: 22px; }
-.track-meta { flex: 1; }
-.track-name { display: block; font-size: 13px; font-weight: 600; color: #fff; }
-.track-sub { display: block; font-size: 11px; color: #8b949e; }
-.track-status-pill {
-  font-size: 9px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: #30363d;
-  color: #8b949e;
-}
-.vibe-track-btn.vibe-playing .track-status-pill {
-  background: #a855f7;
-  color: #fff;
-}
-.vibe-controls-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-top: 12px;
-  border-top: 1px solid #30363d;
-}
-.vibe-toggle-play-btn {
-  flex: 1;
-  padding: 10px 16px;
-  background: #238636;
-  color: #fff;
-  border: none;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: 0.2s;
-}
-.vibe-toggle-play-btn:hover { background: #2ea043; }
-.vibe-toggle-play-btn.btn-playing { background: #da3633; }
-.vibe-volume-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: #8b949e;
-}
-.vibe-slider { width: 90px; accent-color: #6366f1; cursor: pointer; }
-.vibe-broadcast-row {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed #30363d;
-}
-.vibe-broadcast-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: #8b949e;
-  cursor: pointer;
-}
-
-/* Speaker Roulette Modal */
-.roulette-card {
-  background: #161b22;
-  border: 1px solid #3d444d;
-  border-radius: 24px;
-  width: 100%;
-  max-width: 400px;
-  padding: 24px;
-  box-shadow: 0 24px 60px rgba(0,0,0,0.7);
-  text-align: center;
-}
-.roulette-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-.roulette-badge {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.15);
-  padding: 3px 10px;
-  border-radius: 6px;
-}
-.roulette-stage {
-  padding: 20px 0;
-}
-.roulette-avatar-glow {
-  width: 90px;
-  height: 90px;
-  margin: 0 auto 16px;
-  border-radius: 50%;
-  background: #21262d;
-  border: 3px solid #f59e0b;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 40px;
-  box-shadow: 0 0 30px rgba(245, 158, 11, 0.4);
-  transition: transform 0.2s ease;
-}
-.roulette-avatar-glow.rolling {
-  animation: rouletteSpin 0.3s infinite linear;
-}
-@keyframes rouletteSpin {
-  0% { transform: rotate(0deg) scale(0.95); }
-  50% { transform: rotate(180deg) scale(1.05); }
-  100% { transform: rotate(360deg) scale(0.95); }
-}
-.roulette-name {
-  font-size: 22px;
-  font-weight: 800;
-  color: #fff;
-  margin-bottom: 6px;
-  min-height: 32px;
-}
-.roulette-name.winner-reveal {
-  color: #38bdf8;
-  animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-@keyframes popIn { 0% { transform: scale(0.7); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-.roulette-sub { font-size: 12px; color: #8b949e; line-height: 1.4; max-width: 280px; margin: 0 auto; }
-.roulette-actions { margin-top: 20px; }
-.roulette-spin-btn {
-  padding: 12px 28px;
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #000;
-  font-size: 14px;
-  font-weight: 800;
-  border: none;
-  border-radius: 24px;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.3);
-  transition: all 0.2s;
-}
-.roulette-spin-btn:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.45);
-}
-.roulette-spin-btn:disabled { opacity: 0.6; cursor: wait; }
 
 /* Collaborative Live Notes Sidebar */
 .notes-sidebar {
@@ -4580,39 +5704,108 @@ const confirmEnd = () => {
 .waiting-content p { color: #8b949e; margin-bottom: 24px; }
 .cancel-join-btn { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; padding: 8px 16px; border-radius: 8px; font-weight: 500; cursor: pointer; }
 
-@media (max-width: 768px) {
-  .main-content { flex-direction: column; }
-  .sidebar-panel { width: 100%; height: 40vh; border-left: none; border-top: 1px solid #30363d; }
+@media (max-width: 800px) {
+  .space-main-content { flex-direction: column; }
+  .meeting-viewport.sidebar-open { padding-right: 12px; }
+  .sidebar-panel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    border-left: none;
+    z-index: 50;
+  }
+  .meeting-controls-wrapper.with-sidebar {
+    right: 0;
+  }
 
-  /* Phone video layout: vertical stack of full-width 16:9 tiles that fills
-     the screen instead of one small tile floating in black. The last tile
-     gets bottom clearance for the floating control dock. */
+  /* Phone / Portrait video layout */
   .meeting-viewport {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    align-content: unset;
-    overflow-y: auto;
-    gap: 10px;
-    padding: 10px 10px 120px;
+    display: grid;
+    padding: 12px;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    place-content: center;
+    align-items: center;
+    justify-items: center;
   }
-  .meeting-viewport.grid-1,
-  .meeting-viewport.grid-2,
-  .meeting-viewport.grid-4,
-  .meeting-viewport.grid-6,
+
+  .meeting-viewport.grid-1 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+  }
+
+  .meeting-viewport.grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+  }
+  .meeting-viewport.grid-2 .participant-tile {
+    max-height: calc((100vh - 200px) / 2);
+  }
+
+  .meeting-viewport.grid-3,
+  .meeting-viewport.grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+  }
+
+  .meeting-viewport.grid-3 > .participant-tile:last-child {
+    grid-column: 1 / -1;
+    max-width: 100%;
+    margin: auto;
+  }
+
+  .meeting-viewport.grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    max-width: 100%;
+    max-height: 100%;
+    margin: auto;
+  }
+
   .meeting-viewport.grid-many {
-    grid-template-columns: unset;
-    grid-template-rows: unset;
-    max-width: none;
-    margin: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(130px, 1fr);
+    overflow-y: auto;
+    max-width: 100%;
+    max-height: 100%;
   }
+
   .participant-tile {
     width: 100%;
     height: auto;
-    flex-shrink: 0;
-    aspect-ratio: 16/9;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 14px;
   }
-  .grid-many { grid-template-columns: 1fr 1fr; }
+
+  .meeting-controls {
+    border-radius: 28px;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .controls-left {
+    display: none;
+  }
 }
 
 /* Compact meeting header for narrow screens: truncate the title to one
@@ -4699,5 +5892,43 @@ const confirmEnd = () => {
   font-size: 15px;
   font-weight: 600;
   box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+}
+</style>
+
+<style>
+ion-modal.audio-space-modal {
+  --background: #0d1117 !important;
+  --height: 100vh !important;
+  --width: 100vw !important;
+  --max-width: 100vw !important;
+  --max-height: 100vh !important;
+  --border-radius: 0px !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 99999 !important;
+}
+
+ion-modal.audio-space-modal::part(content) {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
 }
 </style>

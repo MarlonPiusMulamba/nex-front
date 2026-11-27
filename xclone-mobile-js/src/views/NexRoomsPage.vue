@@ -608,22 +608,34 @@ const currentSpace   = ref(null);
 const spaceHistory   = ref([]);
 
 const openSpaceById = async (spaceId) => {
-  const res = await axios.get(`${API_URL}/api/audio-spaces/${spaceId}`, {
-    params: { user_id: userId.value }
-  });
-  if (res.data?.success) {
-    currentSpace.value = res.data.space;
-    showSpaceModal.value = true;
-    showMeetingForm.value = false;
-    meetingTitle.value = '';
-    return true;
+  try {
+    const res = await axios.get(`${API_URL}/api/audio-spaces/${spaceId}`, {
+      params: { user_id: userId.value }
+    });
+    if (res.data?.success && res.data.space) {
+      currentSpace.value = res.data.space;
+      showSpaceModal.value = true;
+      showMeetingForm.value = false;
+      meetingTitle.value = '';
+      return true;
+    } else {
+      alert(res.data?.message || 'Could not load meeting.');
+      return false;
+    }
+  } catch (err) {
+    console.error('openSpaceById error', err);
+    alert('Failed to connect to the meeting room: ' + (err.response?.data?.message || err.message));
+    return false;
   }
-  return false;
 };
 
 const createInstantMeeting = async () => {
   const title = meetingTitle.value.trim();
   if (!title || creating.value) return;
+  if (!userId.value) {
+    alert('Please log in to start a meeting.');
+    return;
+  }
   creating.value = true;
   try {
     if (meetingVisibility.value === 'timeline') {
@@ -634,7 +646,11 @@ const createInstantMeeting = async () => {
         is_locked: meetingLocked.value,
         is_record_enabled: meetingRecord.value ? 1 : 0
       });
-      if (res.data?.success && res.data.space_id) await openSpaceById(res.data.space_id);
+      if (res.data?.success && res.data.space_id) {
+        await openSpaceById(res.data.space_id);
+      } else {
+        alert(res.data?.message || 'Failed to start meeting.');
+      }
     } else {
       const res = await axios.post(`${API_URL}/api/audio-spaces`, {
         host_id: userId.value,
@@ -646,10 +662,14 @@ const createInstantMeeting = async () => {
       if (res.data?.success && res.data.space_id) {
         await openSpaceById(res.data.space_id);
         fetchMySpaces();
+      } else {
+        alert(res.data?.message || 'Failed to create meeting.');
       }
     }
   } catch (e) {
     console.error('create meeting failed', e);
+    const msg = e.response?.data?.message || e.message || 'Error starting meeting';
+    alert(`Could not start meeting: ${msg}`);
   } finally {
     creating.value = false;
   }

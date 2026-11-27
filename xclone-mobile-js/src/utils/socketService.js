@@ -9,6 +9,7 @@ class SocketService {
         this.isConnected = false;
         this.heartbeatInterval = null;
         this.onlineStatusCallbacks = [];
+        this.activeRooms = new Set();
     }
 
     connect(userId) {
@@ -46,6 +47,12 @@ class SocketService {
             this.socket.emit('join', { user_id: this.userId });
             this.flushPendingRegister();
 
+            // Re-join all active rooms (e.g. space_*, etc.)
+            for (const room of this.activeRooms) {
+                console.log('🔄 Re-joining room on connect:', room);
+                this.socket.emit('join', { room, user_id: this.userId });
+            }
+
             // Start heartbeat
             this.startHeartbeat();
         });
@@ -59,6 +66,12 @@ class SocketService {
                 this.socket.emit('join', { user_id: this.userId });
             }
             this.flushPendingRegister();
+            // Re-join all tracked active rooms
+            for (const room of this.activeRooms) {
+                console.log('🔄 Re-joining room on reconnect:', room);
+                this.socket.emit('join', { room, user_id: this.userId });
+            }
+            window.dispatchEvent(new CustomEvent('socket:reconnected'));
             if (window.notificationService && window.notificationService.checkMissedNotices) {
                 window.notificationService.checkMissedNotices();
             }
@@ -145,6 +158,11 @@ class SocketService {
             window.dispatchEvent(new CustomEvent('space:participant_left', { detail: data }));
         });
 
+        this.socket.on('space:lobby_updated', (data) => {
+            console.log('🏢 Space lobby updated:', data);
+            window.dispatchEvent(new CustomEvent('space:lobby_updated', { detail: data }));
+        });
+
         this.socket.on('space:state_updated', (data) => {
             console.log('🏢 Space state updated:', data);
             window.dispatchEvent(new CustomEvent('space:state_updated', { detail: data }));
@@ -167,6 +185,13 @@ class SocketService {
         ['space:poll_updated', 'space:help_requested', 'space:recording'].forEach((evt) => {
             this.socket.on(evt, (data) => {
                 console.log('🏢', evt, data);
+                window.dispatchEvent(new CustomEvent(evt, { detail: data }));
+            });
+        });
+
+        // In-call meeting messaging, reactions & moderation
+        ['space:chat_message', 'space:reaction', 'space:force_muted', 'space:removed'].forEach((evt) => {
+            this.socket.on(evt, (data) => {
                 window.dispatchEvent(new CustomEvent(evt, { detail: data }));
             });
         });
@@ -231,6 +256,9 @@ class SocketService {
                 this.socket.emit('user:register', { user_id: userId });
                 this.socket.emit('join', { user_id: userId });
             }
+            for (const room of this.activeRooms) {
+                this.socket.emit('join', { room, user_id: userId });
+            }
             this.startHeartbeat();
         });
 
@@ -244,6 +272,11 @@ class SocketService {
         this.socket.on('user:offline', (d) => this.notifyOnlineStatusChange(d.user_id, false));
         this.socket.on('unread:update', (d) => {
             window.dispatchEvent(new CustomEvent('unread-update', { detail: d }));
+        });
+        ['space:chat_message', 'space:reaction', 'space:force_muted', 'space:removed', 'space:ended', 'space:participant_joined', 'space:participant_left', 'space:lobby_updated', 'space:state_updated', 'space:signal'].forEach((evt) => {
+            this.socket.on(evt, (data) => {
+                window.dispatchEvent(new CustomEvent(evt, { detail: data }));
+            });
         });
     }
 
@@ -278,10 +311,29 @@ class SocketService {
         });
     }
 
-    // Join a room (for DMs, etc.)
-    joinRoom(roomId) {
+    // Join a room (for spaces, DMs, etc.)
+    joinRoom(roomId, user = null) {
+        if (!roomId) return;
+        this.activeRooms.add(roomId);
+        const uid = user?.id || this.userId;
+        const uname = user?.username || '';
         if (this.socket && this.isConnected) {
-            this.socket.emit('join', { room: roomId });
+            this.socket.emit('join', { room: roomId, user_id: uid, username: uname });
+        }
+    }
+
+    emit(event, data) {
+        if (this.socket && this.isConnected) {
+            this.socket.emit(event, data);
+        }
+    }
+
+    // Leave a room
+    leaveRoom(roomId) {
+        if (!roomId) return;
+        this.activeRooms.delete(roomId);
+        if (this.socket && this.isConnected) {
+            this.socket.emit('leave', { room: roomId, user_id: this.userId });
         }
     }
 
