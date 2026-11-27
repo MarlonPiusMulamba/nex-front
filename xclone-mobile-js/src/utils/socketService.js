@@ -273,7 +273,7 @@ class SocketService {
         this.socket.on('unread:update', (d) => {
             window.dispatchEvent(new CustomEvent('unread-update', { detail: d }));
         });
-        ['space:chat_message', 'space:reaction', 'space:force_muted', 'space:removed', 'space:ended', 'space:participant_joined', 'space:participant_left', 'space:lobby_updated', 'space:state_updated', 'space:signal'].forEach((evt) => {
+        ['space:chat_message', 'space:reaction', 'space:force_muted', 'space:removed', 'space:ended', 'space:participant_joined', 'space:participant_left', 'space:lobby_updated', 'space:state_updated'].forEach((evt) => {
             this.socket.on(evt, (data) => {
                 window.dispatchEvent(new CustomEvent(evt, { detail: data }));
             });

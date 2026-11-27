@@ -23,7 +23,7 @@
           </ion-button>
           
           <!-- Shared Live Notes -->
-          <ion-button fill="clear" @click="toggleSidebar('notes')" :class="{ 'active-btn': activeSidebar === 'notes' }" title="Live Shared Notes">
+          <ion-button fill="clear" @click="toggleSidebar('notes')" :class="{ 'active-btn': activeSidebar === 'notes' }" class="header-tool-extra" title="Live Shared Notes">
             <ion-icon :icon="documentTextOutline"></ion-icon>
             <div v-if="notesSynced" class="notes-synced-dot"></div>
           </ion-button>
@@ -40,25 +40,31 @@
           </ion-button>
 
           <!-- Breakout rooms (BBB-style) -->
-          <ion-button v-if="isHost || breakouts.length > 0" fill="clear" @click="showRoomsPanel = !showRoomsPanel" :class="{ 'active-btn': showRoomsPanel }" title="Breakout rooms">
+          <ion-button v-if="isHost || breakouts.length > 0" fill="clear" @click="showRoomsPanel = !showRoomsPanel" :class="{ 'active-btn': showRoomsPanel }" class="header-tool-extra" title="Breakout rooms">
             <ion-icon :icon="gridOutline"></ion-icon>
             <span v-if="breakouts.length > 0" class="btn-label">{{ breakouts.length }}</span>
           </ion-button>
 
           <!-- Live polls -->
-          <ion-button fill="clear" @click="toggleSidebar('polls')" :class="{ 'active-btn': activeSidebar === 'polls' }" title="Polls">
+          <ion-button fill="clear" @click="toggleSidebar('polls')" :class="{ 'active-btn': activeSidebar === 'polls' }" class="header-tool-extra" title="Polls">
             <ion-icon :icon="statsChartOutline"></ion-icon>
             <div v-if="hasOpenPoll && activeSidebar !== 'polls'" class="unread-dot"></div>
           </ion-button>
 
           <!-- Attendance (host) -->
-          <ion-button v-if="isHost" fill="clear" @click="openAttendance" :class="{ 'active-btn': activeSidebar === 'attendance' }" title="Attendance">
+          <ion-button v-if="isHost" fill="clear" @click="openAttendance" :class="{ 'active-btn': activeSidebar === 'attendance' }" class="header-tool-extra" title="Attendance">
             <ion-icon :icon="timeOutline"></ion-icon>
           </ion-button>
 
           <!-- Copy shareable invite link (anyone in the room) -->
-          <ion-button fill="clear" @click="copyInviteLink" title="Copy invite link">
+          <ion-button fill="clear" @click="copyInviteLink" class="header-tool-extra" title="Copy invite link">
             <ion-icon :icon="linkOutline"></ion-icon>
+          </ion-button>
+
+          <!-- Mobile More Options button -->
+          <ion-button fill="clear" @click="showMobileMoreMenu = !showMobileMoreMenu" class="mobile-more-btn" title="More options">
+            <ion-icon :icon="ellipsisVerticalOutline"></ion-icon>
+            <div v-if="notesSynced || hasOpenPoll" class="unread-dot"></div>
           </ion-button>
           
           <ion-button fill="clear" @click="minimize" class="icon-only-btn minimize-btn">
@@ -178,14 +184,26 @@
       <!-- Main Content Area -->
       <div class="space-main-content">
         <!-- Video Grid -->
-        <div class="meeting-viewport" :class="[gridClass, { 'sidebar-open': activeSidebar }]">
+        <div class="meeting-viewport" :class="[gridClass, { 'sidebar-open': activeSidebar, 'has-spotlight': !!effectiveSpotlightId }]">
           <!-- Local Participant -->
-          <div class="participant-tile local" :class="{ 'is-speaking': isSpeaking, 'is-presenting': isScreenSharing }" v-if="stage !== 'prejoin'">
+          <div 
+            class="participant-tile local" 
+            :class="{ 
+              'is-speaking': isSpeaking, 
+              'is-presenting': isScreenSharing,
+              'is-spotlight': effectiveSpotlightId === 'me',
+              'is-top-presenter': topPriorityId === 'me' && !effectiveSpotlightId,
+              'is-thumbnail': !!effectiveSpotlightId && effectiveSpotlightId !== 'me'
+            }" 
+            :style="getTileStyle('me')"
+            @click="handleTileClick('me')"
+            v-if="stage !== 'prejoin'"
+          >
             <div class="video-wrapper">
                <video ref="localVideo" autoplay playsinline muted v-show="isVideoOn && !isScreenSharing"></video>
                <video ref="localScreenVideo" autoplay playsinline muted v-show="isScreenSharing" class="screen-share-video"></video>
                <div class="avatar-fallback" :class="{ 'is-speaking': isSpeaking }" v-if="!isVideoOn && !isScreenSharing">
-                 <div class="avatar-pulse-ring" v-if="isSpeaking"></div>
+                 <div class="avatar-pulse-ring" v-if="isSpeaking && hasAvatar(currentUser, 'me')"></div>
                  <div class="avatar-img-wrap">
                    <img v-if="hasAvatar(currentUser, 'me')" :src="getAvatarUrl(currentUser?.profile_pic)" @error="onAvatarError('me')" />
                    <div v-else class="avatar-letter">{{ getUserInitial(currentUser) }}</div>
@@ -218,13 +236,21 @@
             v-for="p in remoteParticipants" 
             :key="p.id" 
             class="participant-tile"
-            :class="{ 'is-speaking': p.isSpeaking }"
+            :class="{ 
+              'is-speaking': p.isSpeaking,
+              'is-presenting': isRemoteScreenActive(p.id),
+              'is-spotlight': effectiveSpotlightId === String(p.id),
+              'is-top-presenter': topPriorityId === String(p.id) && !effectiveSpotlightId,
+              'is-thumbnail': !!effectiveSpotlightId && effectiveSpotlightId !== String(p.id)
+            }"
+            :style="getTileStyle(p.id)"
+            @click="handleTileClick(p.id)"
           >
             <div class="video-wrapper">
-               <video :ref="el => setRemoteVideo(el, p.id)" autoplay playsinline v-show="p.isVideoOn && !remoteScreenOn[p.id]"></video>
-               <video :ref="el => setRemoteScreen(el, p.id)" autoplay playsinline muted v-show="remoteScreenOn[p.id]" class="screen-share-video"></video>
-               <div class="avatar-fallback" :class="{ 'is-speaking': p.isSpeaking }" v-if="!p.isVideoOn && !remoteScreenOn[p.id]">
-                 <div class="avatar-pulse-ring" v-if="p.isSpeaking"></div>
+               <video :ref="el => setRemoteVideo(el, p.id)" autoplay playsinline v-show="p.isVideoOn && !isRemoteScreenActive(p.id)"></video>
+               <video :ref="el => setRemoteScreen(el, p.id)" autoplay playsinline muted v-show="isRemoteScreenActive(p.id)" class="screen-share-video"></video>
+               <div class="avatar-fallback" :class="{ 'is-speaking': p.isSpeaking }" v-if="!p.isVideoOn && !isRemoteScreenActive(p.id)">
+                 <div class="avatar-pulse-ring" v-if="p.isSpeaking && hasAvatar(p, 'p_' + p.id)"></div>
                  <div class="avatar-img-wrap">
                    <img v-if="hasAvatar(p, 'p_' + p.id)" :src="getAvatarUrl(p.profile_pic)" @error="onAvatarError('p_' + p.id)" />
                    <div v-else class="avatar-letter">{{ getUserInitial(p) }}</div>
@@ -233,7 +259,7 @@
                    </div>
                  </div>
                </div>
-               <div v-if="remoteScreenOn[p.id]" class="sharing-label">
+               <div v-if="isRemoteScreenActive(p.id)" class="sharing-label">
                  <ion-icon :icon="desktopOutline"></ion-icon> {{ p.first_name || p.username }}'s screen
                </div>
                
@@ -476,7 +502,7 @@
       </transition>
 
       <!-- Controls Bar -->
-      <div class="meeting-controls-wrapper" :class="{ 'controls-hidden': !controlsVisible, 'with-sidebar': !!activeSidebar }">
+      <div class="meeting-controls-wrapper" :class="{ 'with-sidebar': !!activeSidebar }">
         <div class="meeting-controls">
           <div class="controls-left">
              <div class="room-status-chip">
@@ -499,7 +525,7 @@
             <button class="ctrl-btn" :class="{ 'active-hand': handRaised }" @click="toggleHand" title="Raise hand">
               <ion-icon :icon="handLeftOutline"></ion-icon>
             </button>
-            <button class="ctrl-btn" :class="{ 'active-share': bwMode !== 'auto' }" @click="cycleBwMode" :title="bwLabel">
+            <button class="ctrl-btn mobile-hide-ctrl" :class="{ 'active-share': bwMode !== 'auto' }" @click="cycleBwMode" :title="bwLabel">
               <ion-icon :icon="bwMode === 'audio' ? leafOutline : wifiOutline"></ion-icon>
             </button>
             
@@ -538,6 +564,42 @@
         </div>
       </div>
       
+      <!-- Mobile More Options Bottom Sheet -->
+      <transition name="sheet-fade">
+        <div v-if="showMobileMoreMenu" class="mobile-more-backdrop" @click="showMobileMoreMenu = false">
+          <div class="mobile-more-sheet" @click.stop>
+            <div class="sheet-handle"></div>
+            <div class="sheet-title">More Meeting Options</div>
+            <div class="sheet-items-grid">
+              <button class="sheet-item-btn" @click="toggleSidebar('notes'); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="documentTextOutline"></ion-icon></div>
+                <span>Shared Notes</span>
+              </button>
+              <button v-if="isHost || breakouts.length > 0" class="sheet-item-btn" @click="showRoomsPanel = true; showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="gridOutline"></ion-icon></div>
+                <span>Breakouts</span>
+              </button>
+              <button class="sheet-item-btn" @click="toggleSidebar('polls'); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="statsChartOutline"></ion-icon></div>
+                <span>Polls</span>
+              </button>
+              <button v-if="isHost" class="sheet-item-btn" @click="openAttendance(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="timeOutline"></ion-icon></div>
+                <span>Attendance</span>
+              </button>
+              <button class="sheet-item-btn" @click="copyInviteLink(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="linkOutline"></ion-icon></div>
+                <span>Invite Link</span>
+              </button>
+              <button class="sheet-item-btn" @click="cycleBwMode(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="bwMode === 'audio' ? leafOutline : wifiOutline"></ion-icon></div>
+                <span>{{ bwLabel }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </transition>
+
       <!-- Locked Talk Requests Overlay -->
       <div v-if="showRequests" class="requests-overlay" @click="showRequests = false">
         <div class="requests-panel" @click.stop>
@@ -648,6 +710,7 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { IonModal, IonButton, IonIcon } from '@ionic/vue';
 import {
+  ellipsisVerticalOutline,
   chevronDownOutline, powerOutline, mic, micOff,
   micOutline, micOffOutline, handLeftOutline, handLeft,
   videocamOutline, videocamOffOutline, desktopOutline, logOutOutline, closeOutline,
@@ -655,7 +718,7 @@ import {
   sendOutline, happyOutline, star, gridOutline, timeOutline, megaphoneOutline,
   volumeHighOutline, statsChartOutline, wifiOutline, leafOutline,
   helpCircleOutline, linkOutline, documentTextOutline, musicalNotesOutline,
-  sparklesOutline, diceOutline, cutOutline, copyOutline, shieldCheckmarkOutline
+  pin, pinOutline, sparklesOutline, diceOutline, cutOutline, copyOutline, shieldCheckmarkOutline
 } from 'ionicons/icons';
 import axios from 'axios';
 import config from '@/config/index.js';
@@ -729,20 +792,10 @@ const roomActive = ref(false);
 const leftRoom = ref(false);
 let enteringRoom = false;
 
-// Meet-style controls: visible on activity, fade out when idle
+// Bottom navbar is static and permanently visible across all screens
 const controlsVisible = ref(true);
-let controlsIdleTimer = null;
-const pokeControls = () => {
-  controlsVisible.value = true;
-  if (controlsIdleTimer) clearTimeout(controlsIdleTimer);
-  controlsIdleTimer = setTimeout(() => {
-    if (roomActive.value && stage.value === 'meeting') controlsVisible.value = false;
-  }, 4000);
-};
-const clearControlsIdle = () => {
-  if (controlsIdleTimer) { clearTimeout(controlsIdleTimer); controlsIdleTimer = null; }
-  controlsVisible.value = true;
-};
+const pokeControls = () => {};
+const clearControlsIdle = () => {};
 
 // Live polls
 const polls = ref([]);
@@ -926,6 +979,7 @@ const speakerTest = () => {
   }
 };
 
+const showMobileMoreMenu = ref(false);
 const rawLobbyUsers = ref([]);
 const avatarErrors = reactive({});
 
@@ -1072,6 +1126,96 @@ const sortedRemoteParticipants = computed(() => {
       return 0;
    });
 });
+
+// ── Pin / Spotlight & Presenter Priority ──
+const pinnedParticipantId = ref(null);
+
+const togglePin = (id) => {
+  if (!id) {
+    pinnedParticipantId.value = null;
+    return;
+  }
+  const idStr = String(id);
+  if (pinnedParticipantId.value === idStr) {
+    pinnedParticipantId.value = null;
+  } else {
+    pinnedParticipantId.value = idStr;
+  }
+};
+
+const handleTileClick = (id) => {
+  togglePin(id);
+};
+
+const isRemoteScreenActive = (userId) => {
+  if (!userId || !remoteScreenOn.value) return false;
+  const uid = String(userId);
+  return Boolean(remoteScreenOn.value[uid] || remoteScreenOn.value[Number(uid)]);
+};
+
+// Priority ID for top hero position in regular grid
+const topPriorityId = computed(() => {
+  if (pinnedParticipantId.value) {
+    return String(pinnedParticipantId.value);
+  }
+  if (isScreenSharing.value) {
+    return 'me';
+  }
+  const sharer = remoteParticipants.value.find(p => isRemoteScreenActive(p.id));
+  if (sharer) {
+    return String(sharer.id);
+  }
+  if (isSpeaking.value) {
+    return 'me';
+  }
+  const speaker = remoteParticipants.value.find(p => p.isSpeaking);
+  if (speaker) {
+    return String(speaker.id);
+  }
+  return 'me';
+});
+
+// Effective spotlight participant ID (takes up the whole screen)
+const effectiveSpotlightId = computed(() => {
+  if (pinnedParticipantId.value) {
+    return String(pinnedParticipantId.value);
+  }
+  if (isScreenSharing.value) {
+    return 'me';
+  }
+  const sharer = remoteParticipants.value.find(p => isRemoteScreenActive(p.id));
+  if (sharer) {
+    return String(sharer.id);
+  }
+  return null;
+});
+
+const getThumbnailIndex = (id) => {
+  if (!effectiveSpotlightId.value) return -1;
+  const targetId = String(id);
+  if (targetId === String(effectiveSpotlightId.value)) return -1;
+  const allIds = ['me', ...remoteParticipants.value.map(p => String(p.id))];
+  const nonSpotlightIds = allIds.filter(x => x !== String(effectiveSpotlightId.value));
+  return nonSpotlightIds.indexOf(targetId);
+};
+
+const getTileStyle = (id) => {
+  const idStr = String(id);
+  if (effectiveSpotlightId.value) {
+    if (effectiveSpotlightId.value === idStr) {
+      return { order: -100 };
+    }
+    const idx = getThumbnailIndex(idStr);
+    return {
+      '--thumb-index': idx >= 0 ? idx : 0,
+      order: 10 + (idx >= 0 ? idx : 0)
+    };
+  }
+  if (topPriorityId.value === idStr) {
+    return { order: -10 };
+  }
+  return { order: 0 };
+};
 
 const gridClass = computed(() => {
   const count = participantCount.value;
@@ -1433,25 +1577,18 @@ const remoteScreenTracks = {};    // userId -> MediaStreamTrack
 
 const findRemoteScreenTrack = (userId) => {
   const uid = String(userId);
+  // 1. If remoteScreenTracks already holds a valid, non-ended track, return it immediately
+  if (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') {
+    return remoteScreenTracks[uid];
+  }
   const pc = peerConnections[uid];
-  if (!pc || !pc.getTransceivers) return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
+  if (!pc || !pc.getTransceivers) return null;
 
   const camTrack = (remoteMediaStreams[uid] && remoteMediaStreams[uid].getVideoTracks().find(t => t.readyState !== 'ended')) || null;
-
   const videoTcs = pc.getTransceivers().filter(tc =>
     tc.receiver && tc.receiver.track && tc.receiver.track.kind === 'video'
   );
-  if (videoTcs.length === 0) return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
-
-  // 1. Check if any video transceiver has a live non-camera track
-  const liveNonCam = videoTcs.find(tc =>
-    tc.receiver.track !== camTrack &&
-    tc.receiver.track.readyState === 'live'
-  );
-  if (liveNonCam) {
-    peerScreenTransceiver[uid] = liveNonCam;
-    return liveNonCam.receiver.track;
-  }
+  if (videoTcs.length === 0) return null;
 
   // 2. Saved transceiver if not ended
   const savedTc = peerScreenTransceiver[uid];
@@ -1459,39 +1596,42 @@ const findRemoteScreenTrack = (userId) => {
     return savedTc.receiver.track;
   }
 
-  // 3. Any non-ended non-camera video transceiver
-  const nonCam = videoTcs.find(tc => tc.receiver.track !== camTrack && tc.receiver.track.readyState !== 'ended');
-  if (nonCam) {
-    peerScreenTransceiver[uid] = nonCam;
-    return nonCam.receiver.track;
-  }
-
-  // 4. If 1 video transceiver and remoteScreenOn is true (e.g. camera off)
-  if (videoTcs.length === 1 && remoteScreenOn.value[uid]) {
-    if (videoTcs[0].receiver.track && videoTcs[0].receiver.track.readyState !== 'ended') {
-      peerScreenTransceiver[uid] = videoTcs[0];
-      return videoTcs[0].receiver.track;
+  // 3. If camera track is known, find video transceiver that is NOT camera
+  if (camTrack) {
+    const nonCam = videoTcs.find(tc => tc.receiver.track !== camTrack && tc.receiver.track.readyState !== 'ended');
+    if (nonCam) {
+      peerScreenTransceiver[uid] = nonCam;
+      return nonCam.receiver.track;
     }
   }
 
-  return (remoteScreenTracks[uid] && remoteScreenTracks[uid].readyState !== 'ended') ? remoteScreenTracks[uid] : null;
+  // 4. If camera is not active or video transceivers exist, screen is typically the latest video transceiver
+  for (let i = videoTcs.length - 1; i >= 0; i--) {
+    const tc = videoTcs[i];
+    if (tc.receiver && tc.receiver.track && tc.receiver.track.readyState !== 'ended') {
+      peerScreenTransceiver[uid] = tc;
+      return tc.receiver.track;
+    }
+  }
+
+  return null;
 };
 
 const syncRemoteScreen = (userId) => {
   const uid = String(userId);
-  if (!remoteScreenOn.value[uid]) return;
+  if (!isRemoteScreenActive(uid)) return;
 
   const track = findRemoteScreenTrack(uid);
   if (track) {
     remoteScreenTracks[uid] = track;
 
     track.onended = () => {
-      if (!remoteScreenOn.value[uid]) {
+      if (!isRemoteScreenActive(uid)) {
         delete remoteScreenTracks[uid];
       }
     };
     track.onunmute = () => {
-      if (remoteScreenOn.value[uid]) {
+      if (isRemoteScreenActive(uid)) {
         attachRemoteScreen(uid);
       }
     };
@@ -1524,7 +1664,9 @@ const attachRemoteScreen = (userId) => {
       };
       const playPromise = el.play();
       if (playPromise !== undefined) {
-        playPromise.catch(e => console.warn('screen play error:', e));
+        playPromise.catch(() => {
+          setTimeout(() => { if (el) el.play().catch(() => {}); }, 250);
+        });
       }
     }
   });
@@ -1533,8 +1675,6 @@ const attachRemoteScreen = (userId) => {
 const onRemoteTrack = (userId, track, stream, transceiver) => {
   ensureRemoteParticipant(userId);
   const uid = String(userId);
-  // Tracks arrive grouped by sender stream: the first group is camera+mic
-  // (published at join), later groups are screen shares.
   const sid = (stream && stream.id) || track.id;
   peerStreamGroups[uid] = peerStreamGroups[uid] || [];
   let idx = peerStreamGroups[uid].indexOf(sid);
@@ -1542,7 +1682,12 @@ const onRemoteTrack = (userId, track, stream, transceiver) => {
     peerStreamGroups[uid].push(sid);
     idx = peerStreamGroups[uid].length - 1;
   }
-  const isScreen = track.kind === 'video' && (remoteScreenOn.value[uid] || idx > 0);
+
+  const p = remoteParticipants.value.find(x => String(x.id) === uid);
+  const screenSignalActive = isRemoteScreenActive(uid);
+  // Screen track if: screen signal active, or second stream group, or camera is off for this user
+  const isScreen = track.kind === 'video' && (screenSignalActive || idx > 0 || (p && !p.isVideoOn));
+
   if (!isScreen) {
     if (!remoteMediaStreams[uid]) remoteMediaStreams[uid] = stream || new MediaStream();
     if (!remoteMediaStreams[uid].getTracks().includes(track)) {
@@ -1558,7 +1703,11 @@ const onRemoteTrack = (userId, track, stream, transceiver) => {
     if (transceiver) peerScreenTransceiver[uid] = transceiver;
     remoteScreenTracks[uid] = track;
     remoteScreenOn.value = { ...remoteScreenOn.value, [uid]: true };
+    if (!remoteScreenStreams[uid] || !remoteScreenStreams[uid].getTracks().includes(track)) {
+      remoteScreenStreams[uid] = new MediaStream([track]);
+    }
     syncRemoteScreen(uid);
+    attachRemoteScreen(uid);
   }
 };
 
@@ -4263,6 +4412,9 @@ const toggleScreenShare = async () => {
         // Publish the screen track to every peer
         await renegotiateAll();
 
+        // Broadcast screen state again after SDP renegotiation to ensure peers lock on
+        meshSend('all', 'screen_state', { is_sharing: true });
+
         const screenTrack = screenStream.getVideoTracks()[0];
         screenTrack.onended = () => {
            stopScreenShare();
@@ -4542,10 +4694,11 @@ const confirmEnd = () => {
   max-width: min(1560px, calc(((100vh - 210px) / 2 * (16 / 9) * 2) + 32px));
   margin: auto;
 }
-.meeting-viewport.grid-3 > .participant-tile:last-child {
-  grid-column: 1 / -1;
-  max-width: min(680px, calc((100vh - 210px) / 2 * (16 / 9)));
-  margin: auto;
+.meeting-viewport.grid-3 .participant-tile.is-top-presenter {
+  grid-column: 1 / -1 !important;
+  order: -10 !important;
+  max-width: min(880px, calc((100vh - 210px) / 2 * (16 / 9))) !important;
+  margin: auto !important;
 }
 .meeting-viewport.grid-3 .participant-tile {
   width: 100%;
@@ -4596,6 +4749,169 @@ const confirmEnd = () => {
   max-width: 1800px;
   overflow-y: auto;
   align-content: start;
+
+
+  /* Mobile Spotlight / Pinned Mode */
+  .meeting-viewport.has-spotlight {
+    padding: 6px 6px 84px 6px !important;
+  }
+  .meeting-viewport.has-spotlight .participant-tile.is-spotlight {
+    top: 6px !important;
+    left: 6px !important;
+    right: 6px !important;
+    bottom: 84px !important;
+    width: calc(100% - 12px) !important;
+    height: calc(100% - 90px) !important;
+    border-radius: 14px !important;
+  }
+  .meeting-viewport.has-spotlight .participant-tile:not(.is-spotlight) {
+    bottom: 90px !important;
+    right: calc(10px + var(--thumb-index, 0) * 100px) !important;
+    width: 92px !important;
+    height: 60px !important;
+    max-width: 92px !important;
+    max-height: 60px !important;
+    border-radius: 10px !important;
+    border-width: 1px !important;
+  }
+  .spotlight-unpin-pill {
+    top: 8px;
+    left: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+}
+
+
+/* ── Spotlight / Pinned Mode (Participant card takes up the whole screen) ── */
+.meeting-viewport.has-spotlight {
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 12px 16px 88px !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open {
+  padding-right: 380px !important;
+}
+
+/* Spotlighted tile takes up the whole screen */
+.meeting-viewport.has-spotlight .participant-tile.is-spotlight {
+  position: absolute !important;
+  top: 12px !important;
+  left: 16px !important;
+  right: 16px !important;
+  bottom: 88px !important;
+  width: calc(100% - 32px) !important;
+  height: calc(100% - 100px) !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  aspect-ratio: auto !important;
+  border-radius: 18px !important;
+  z-index: 5 !important;
+  border: 2px solid rgba(56, 139, 253, 0.55) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+  cursor: pointer !important;
+  margin: 0 !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open .participant-tile.is-spotlight {
+  right: 380px !important;
+  width: calc(100% - 396px) !important;
+}
+.meeting-viewport.has-spotlight .participant-tile.is-spotlight .video-wrapper video {
+  object-fit: contain !important;
+}
+
+/* Non-spotlight participant tiles become floating thumbnails */
+.meeting-viewport.has-spotlight .participant-tile:not(.is-spotlight) {
+  position: absolute !important;
+  bottom: 98px !important;
+  right: calc(24px + var(--thumb-index, 0) * 148px) !important;
+  width: 136px !important;
+  height: 84px !important;
+  max-width: 136px !important;
+  max-height: 84px !important;
+  aspect-ratio: 16 / 9 !important;
+  border-radius: 12px !important;
+  z-index: 25 !important;
+  cursor: pointer !important;
+  background: rgba(13, 17, 23, 0.88) !important;
+  backdrop-filter: blur(14px) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open .participant-tile:not(.is-spotlight) {
+  right: calc(388px + var(--thumb-index, 0) * 148px) !important;
+}
+.meeting-viewport.has-spotlight .participant-tile:not(.is-spotlight):hover {
+  transform: translateY(-4px) scale(1.05) !important;
+  border-color: #388bfd !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(56, 139, 253, 0.45) !important;
+}
+
+/* Spotlight unpin badge & pin button */
+.spotlight-unpin-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 139, 253, 0.45);
+  color: #7dd3fc;
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.spotlight-unpin-pill:hover {
+  background: rgba(220, 38, 38, 0.9);
+  border-color: #ef4444;
+  color: #fff;
+}
+.spotlight-unpin-pill .unpin-x-btn {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: currentColor;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  margin-left: 2px;
+}
+.tile-action-btn.pin-btn {
+  background: rgba(13, 17, 23, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #c9d1d9;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s ease;
+}
+.tile-action-btn.pin-btn:hover,
+.tile-action-btn.pin-btn.is-pinned {
+  background: #388bfd;
+  border-color: #388bfd;
+  color: #fff;
 }
 
 .sidebar-panel {
@@ -4989,24 +5305,30 @@ const confirmEnd = () => {
   100% { transform: scale(0.95); opacity: 0.8; }
 }
 
-/* ── Fallback Letter Avatars (No broken images) ── */
+/* ── Fallback Letter Avatars (No circular bg, crisp white on card's dark blue) ── */
 .avatar-letter {
-  width: clamp(72px, 24%, 128px);
-  aspect-ratio: 1/1;
-  border-radius: 50%;
-  background: #21262d;
-  border: 2px solid #30363d;
-  color: #f0f6fc;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(26px, 6vw, 44px);
+  font-size: clamp(40px, 9vw, 68px);
   font-weight: 700;
   user-select: none;
+  line-height: 1;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 .avatar-fallback.is-speaking .avatar-letter {
-  border-color: #10b981;
-  box-shadow: 0 0 24px rgba(16, 185, 129, 0.55);
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  text-shadow: 0 0 24px rgba(16, 185, 129, 0.75), 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 
 .avatar-letter-sm {
@@ -5335,14 +5657,11 @@ const confirmEnd = () => {
 .meeting-controls-wrapper > * {
   pointer-events: auto;
 }
-/* Meet-style idle fade: the bar hides until you move the mouse / touch */
-.meeting-controls-wrapper.controls-hidden {
-  opacity: 0;
-  transform: translateY(12px);
-  pointer-events: none !important;
-}
-.meeting-controls-wrapper.controls-hidden > * {
-  pointer-events: none !important;
+/* Bottom navbar is static across all screens */
+.meeting-controls-wrapper {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
 }
 
 /* Floating in-call message toast (pops up for 3 seconds) */
@@ -5705,9 +6024,145 @@ const confirmEnd = () => {
 .cancel-join-btn { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; padding: 8px 16px; border-radius: 8px; font-weight: 500; cursor: pointer; }
 
 @media (max-width: 800px) {
-  .space-main-content { flex-direction: column; }
-  .meeting-viewport.sidebar-open { padding-right: 12px; }
-  .sidebar-panel {
+  .space-main-content {
+    flex-direction: column;
+    height: calc(100vh - 54px);
+    width: 100vw;
+  }
+  .meeting-viewport.sidebar-open { padding-right: 0; }
+  
+/* ── Spotlight / Pinned Mode (Participant card takes up the whole screen) ── */
+.meeting-viewport.has-spotlight {
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 12px 16px 88px !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open {
+  padding-right: 380px !important;
+}
+
+/* Spotlighted tile takes up the whole screen */
+.meeting-viewport.has-spotlight .participant-tile.is-spotlight {
+  position: absolute !important;
+  top: 12px !important;
+  left: 16px !important;
+  right: 16px !important;
+  bottom: 88px !important;
+  width: calc(100% - 32px) !important;
+  height: calc(100% - 100px) !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  aspect-ratio: auto !important;
+  border-radius: 18px !important;
+  z-index: 5 !important;
+  border: 2px solid rgba(56, 139, 253, 0.55) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.1) !important;
+  cursor: pointer !important;
+  margin: 0 !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open .participant-tile.is-spotlight {
+  right: 380px !important;
+  width: calc(100% - 396px) !important;
+}
+.meeting-viewport.has-spotlight .participant-tile.is-spotlight .video-wrapper video {
+  object-fit: contain !important;
+}
+
+/* Non-spotlight participant tiles become floating thumbnails */
+.meeting-viewport.has-spotlight .participant-tile:not(.is-spotlight) {
+  position: absolute !important;
+  bottom: 98px !important;
+  right: calc(24px + var(--thumb-index, 0) * 148px) !important;
+  width: 136px !important;
+  height: 84px !important;
+  max-width: 136px !important;
+  max-height: 84px !important;
+  aspect-ratio: 16 / 9 !important;
+  border-radius: 12px !important;
+  z-index: 25 !important;
+  cursor: pointer !important;
+  background: rgba(13, 17, 23, 0.88) !important;
+  backdrop-filter: blur(14px) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+.meeting-viewport.has-spotlight.sidebar-open .participant-tile:not(.is-spotlight) {
+  right: calc(388px + var(--thumb-index, 0) * 148px) !important;
+}
+.meeting-viewport.has-spotlight .participant-tile:not(.is-spotlight):hover {
+  transform: translateY(-4px) scale(1.05) !important;
+  border-color: #388bfd !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(56, 139, 253, 0.45) !important;
+}
+
+/* Spotlight unpin badge & pin button */
+.spotlight-unpin-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 139, 253, 0.45);
+  color: #7dd3fc;
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.spotlight-unpin-pill:hover {
+  background: rgba(220, 38, 38, 0.9);
+  border-color: #ef4444;
+  color: #fff;
+}
+.spotlight-unpin-pill .unpin-x-btn {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: currentColor;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  margin-left: 2px;
+}
+.tile-action-btn.pin-btn {
+  background: rgba(13, 17, 23, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #c9d1d9;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s ease;
+}
+.tile-action-btn.pin-btn:hover,
+.tile-action-btn.pin-btn.is-pinned {
+  background: #388bfd;
+  border-color: #388bfd;
+  color: #fff;
+}
+
+.sidebar-panel {
     position: absolute;
     top: 0;
     left: 0;
@@ -5722,152 +6177,397 @@ const confirmEnd = () => {
     right: 0;
   }
 
-  /* Phone / Portrait video layout */
+  /* ── Mobile More Sheet ────────────────────────────── */
+  .mobile-more-btn {
+    display: inline-flex !important;
+  }
+  .header-tool-extra {
+    display: none !important;
+  }
+
+  /* ── Video Viewport: Fill mobile screen evenly ───────── */
   .meeting-viewport {
     display: grid;
-    padding: 12px;
-    gap: 12px;
+    padding: 8px 8px 84px 8px;
+    gap: 8px;
     width: 100%;
     height: 100%;
     max-width: 100%;
     max-height: 100%;
     min-width: 0;
     min-height: 0;
-    overflow: hidden;
-    place-content: center;
-    align-items: center;
-    justify-items: center;
+    box-sizing: border-box;
+    align-content: stretch;
+    justify-content: stretch;
+    place-content: stretch;
   }
 
+  /* 1 Participant: Full height portrait hero */
   .meeting-viewport.grid-1 {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 8px 8px 84px 8px;
+  }
+  .meeting-viewport.grid-1 .participant-tile {
+    width: 100%;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    margin: auto;
+    aspect-ratio: auto;
+    border-radius: 16px;
   }
 
+  /* 2 Participants: Stacked vertically, 50% height each */
   .meeting-viewport.grid-2 {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    max-width: 100%;
-    max-height: 100%;
-    margin: auto;
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 8px 8px 84px 8px;
   }
   .meeting-viewport.grid-2 .participant-tile {
-    max-height: calc((100vh - 200px) / 2);
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    border-radius: 14px;
   }
 
-  .meeting-viewport.grid-3,
+  /* 3 Participants: Presenter/speaker on top row taking full width (1 / -1), other 2 tiles below side-by-side */
+  .meeting-viewport.grid-3 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 8px 8px 84px 8px;
+  }
+  .meeting-viewport.grid-3 .participant-tile {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    border-radius: 14px;
+  }
+  .meeting-viewport.grid-3 .participant-tile.is-top-presenter {
+    grid-column: 1 / -1 !important;
+    order: -10 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+
+  /* 4 Participants: 2x2 equal grid */
   .meeting-viewport.grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 8px 8px 84px 8px;
+  }
+  .meeting-viewport.grid-4 .participant-tile {
+    width: 100%;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    margin: auto;
+    aspect-ratio: auto;
+    border-radius: 14px;
   }
 
-  .meeting-viewport.grid-3 > .participant-tile:last-child {
-    grid-column: 1 / -1;
-    max-width: 100%;
-    margin: auto;
-  }
-
+  /* 5-6 Participants */
   .meeting-viewport.grid-6 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(3, minmax(0, 1fr));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: repeat(3, 1fr);
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    padding: 6px 6px 84px 6px;
+  }
+  .meeting-viewport.grid-6 .participant-tile {
+    width: 100%;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    margin: auto;
+    aspect-ratio: auto;
+    border-radius: 12px;
   }
 
+  /* 7+ Participants */
   .meeting-viewport.grid-many {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     grid-auto-rows: minmax(130px, 1fr);
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    padding: 6px 6px 84px 6px;
     overflow-y: auto;
-    max-width: 100%;
-    max-height: 100%;
+  }
+  .meeting-viewport.grid-many .participant-tile {
+    width: 100%;
+    height: 100%;
+    min-height: 130px;
+    aspect-ratio: auto;
+    border-radius: 12px;
   }
 
   .participant-tile {
     width: 100%;
-    height: auto;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: auto;
     border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .video-wrapper {
+    width: 100%;
+    height: 100%;
+  }
+
+  .video-wrapper video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .video-wrapper video.screen-share-video {
+    object-fit: contain;
+  }
+
+  /* Disable hover stickiness on touch devices */
+  .participant-tile:hover .host-controls-overlay {
+    display: none !important;
+  }
+
+  /* ── Mobile Controls Bar: Centered, Compact, No Overflow ─ */
+  .meeting-controls-wrapper {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .meeting-controls {
-    border-radius: 28px;
-    padding: 6px 10px;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 20, 32, 0.94);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border-radius: 40px;
+    padding: 6px 12px;
     gap: 8px;
+    box-sizing: border-box;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.1);
   }
-  .controls-left {
-    display: none;
+
+  .controls-left,
+  .controls-right,
+  .mobile-hide-ctrl {
+    display: none !important;
+  }
+
+  .controls-center {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 100%;
+    overflow: visible;
+    padding: 0;
+  }
+
+  .labeled-btn .ctrl-label {
+    display: none !important;
+  }
+
+  .ctrl-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: 50%;
+    font-size: 20px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .ctrl-btn.end-btn,
+  .ctrl-btn.leave-btn {
+    width: 46px;
+    height: 44px;
+    min-width: 46px;
+    border-radius: 24px;
+    background: #dc2626 !important;
+    color: #fff !important;
+    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.45);
   }
 }
 
-/* Compact meeting header for narrow screens: truncate the title to one
-   line, shrink chrome, keep every action reachable. */
+/* ── Mobile Options Bottom Sheet Styles ───────────────────── */
+.mobile-more-btn {
+  display: none;
+}
+
+.mobile-more-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.mobile-more-sheet {
+  background: #161b22;
+  border-top: 1px solid #30363d;
+  border-radius: 20px 20px 0 0;
+  width: 100%;
+  max-width: 520px;
+  padding: 12px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.6);
+  animation: slideUpSheet 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slideUpSheet {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: #484f58;
+  margin: 0 auto 12px;
+}
+
+.sheet-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #8b949e;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 16px;
+  text-align: center;
+}
+
+.sheet-items-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 10px;
+}
+
+.sheet-item-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  border-radius: 12px;
+  padding: 12px 8px;
+  color: #e6edf3;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.sheet-item-btn:active {
+  background: #30363d;
+  transform: scale(0.96);
+}
+
+.sheet-item-icon {
+  font-size: 22px;
+  color: #58a6ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sheet-item-btn span {
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 @media (max-width: 640px) {
   .meeting-header {
-    padding: 8px 10px;
-    height: auto;
+    padding: 8px 12px;
+    height: 52px;
     min-height: 52px;
     gap: 8px;
   }
   .header-left {
-    gap: 7px;
+    gap: 8px;
     min-width: 0;
     flex: 1;
+    overflow: hidden;
   }
   .meeting-title {
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
+    color: #fff;
   }
-  .live-indicator { padding: 3px 6px; }
-  .live-indicator span { display: none; }
+  .live-indicator {
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .live-indicator span {
+    display: inline;
+    font-size: 10px;
+  }
   .timer-badge {
     font-size: 12px;
-    padding-left: 8px;
+    padding-left: 6px;
     white-space: nowrap;
   }
-  .recording-badge { font-size: 0; gap: 0; }
-  .header-right { gap: 0; flex-shrink: 0; }
-  .header-right ion-button {
-    font-size: 17px;
-    --padding-start: 6px;
-    --padding-end: 6px;
+  .recording-badge {
+    font-size: 11px;
   }
-  .btn-label { font-size: 10px; margin-left: 2px; }
-  .meeting-controls { gap: 6px; padding: 8px 10px; }
-  .controls-center { gap: 8px; }
-}
-
-.rec-active-btn {
-  background: rgba(239, 68, 68, 0.2) !important;
-  border-color: #ef4444 !important;
-  color: #ef4444 !important;
-}
-.rec-dot-icon {
-  width: 10px;
-  height: 10px;
-  background-color: #ef4444;
-  border-radius: 50%;
-  display: inline-block;
-  margin-bottom: 2px;
-}
-.rec-dot-icon.pulsing {
-  animation: recPulse 1.2s infinite ease-in-out;
-}
-@keyframes recPulse {
-  0% { transform: scale(0.9); opacity: 0.6; }
-  50% { transform: scale(1.3); opacity: 1; }
-  100% { transform: scale(0.9); opacity: 0.6; }
+  .header-right {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .header-right ion-button {
+    font-size: 18px;
+    --padding-start: 4px;
+    --padding-end: 4px;
+  }
+  .btn-label {
+    font-size: 11px;
+    margin-left: 2px;
+  }
 }
 
 .saving-rec-overlay {
