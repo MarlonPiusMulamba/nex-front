@@ -14,6 +14,15 @@
           <div class="recording-badge" v-if="isRecording || remoteRecording">
             <div class="rec-dot"></div> REC
           </div>
+          <!-- Feature 6: Catch Up Header Chip -->
+          <button 
+            class="catchup-header-chip" 
+            @click="openCatchUpModal" 
+            title="Catch Me Up! (Quick 20s briefing)"
+          >
+            <span class="catchup-chip-bolt">⚡</span>
+            <span class="catchup-chip-text">Catch Up</span>
+          </button>
         </div>
         <div class="header-right">
           <!-- Pending Requests -->
@@ -72,6 +81,21 @@
           </ion-button>
         </div>
       </div>
+
+      <!-- Feature 6: Late Joiner Floating Prompt Toast -->
+      <transition name="catchup-slide">
+        <div v-if="showLateJoinPrompt" class="late-join-banner">
+          <div class="late-join-content" @click="openCatchUpModal">
+            <span class="late-join-icon">⚡</span>
+            <div class="late-join-text">
+              <strong>Joined in progress?</strong>
+              <span>Tap for a 20-second summary without interrupting the call</span>
+            </div>
+            <button class="late-join-pill-btn">Catch Up</button>
+          </div>
+          <button class="late-join-dismiss-btn" @click.stop="dismissLateJoinPrompt" title="Dismiss">✕</button>
+        </div>
+      </transition>
 
       <!-- Breakout room strip (when inside a breakout room) -->
       <div v-if="isInBreakout" class="breakout-strip">
@@ -183,6 +207,71 @@
 
       <!-- Main Content Area -->
       <div class="space-main-content">
+        <!-- Floating Mini-Lofi Player Pill (Always visible while music is active) -->
+        <transition name="lofi-pill-fade">
+          <div 
+            class="floating-lofi-pill" 
+            v-if="isVibePlaying" 
+            @click="openVibeBeatsDock"
+            title="Study Beats Active — Click to adjust"
+          >
+            <span class="flp-icon">{{ currentVibe.icon }}</span>
+            <div class="flp-info">
+              <span class="flp-name">{{ currentVibe.name }}</span>
+              <div class="flp-eq"><span></span><span></span><span></span></div>
+            </div>
+            <span class="flp-vol">{{ Math.round(vibeVolume * 100) }}%</span>
+            <button class="flp-toggle" @click.stop="toggleVibePlay" title="Pause">
+              <ion-icon :icon="pauseOutline"></ion-icon>
+            </button>
+          </div>
+        </transition>
+        <!-- TikTok Live Style Stream Chat Stack (Left Side) -->
+        <div class="stream-chat-stack" v-if="!activeSidebar && recentStreamChats.length > 0">
+          <div 
+            v-for="msg in recentStreamChats" 
+            :key="msg.id" 
+            class="stream-chat-card"
+            :class="{ 'is-me': msg.isMe }"
+          >
+            <span class="stream-chat-sender">{{ msg.senderName }}:</span>
+            <span class="stream-chat-msg">{{ msg.text }}</span>
+          </div>
+        </div>
+
+        <!-- Flying Danmaku Comments (Across Screen) -->
+        <div class="danmaku-stage" v-if="danmakuEnabled && flyingDanmakuList.length > 0">
+          <div 
+            v-for="d in flyingDanmakuList" 
+            :key="d.id" 
+            class="danmaku-bullet"
+            :class="{ 'is-me': d.isMe }"
+            :style="{
+              top: (14 + d.track * 15) + '%',
+              animationDuration: d.speed + 's'
+            }"
+          >
+            <span class="danmaku-avatar">{{ d.initial }}</span>
+            <span class="danmaku-text">{{ d.text }}</span>
+          </div>
+        </div>
+
+        <!-- TikTok Style Floating Emoji Burst Container (Stickers / Reaction Geyser) -->
+        <div class="emoji-burst-container">
+          <div 
+            v-for="b in activeEmojiBursts" 
+            :key="b.id" 
+            class="emoji-burst-particle"
+            :style="{
+              left: b.startX + '%',
+              '--drift': b.drift + 'px',
+              '--rot': b.rot + 'deg',
+              '--burst-dur': b.dur + 's'
+            }"
+          >
+            {{ b.emoji }}
+          </div>
+        </div>
         <!-- Video Grid -->
         <div class="meeting-viewport" :class="[gridClass, { 'sidebar-open': activeSidebar, 'has-spotlight': !!effectiveSpotlightId }]">
           <!-- Local Participant -->
@@ -213,6 +302,15 @@
                  </div>
                </div>
                
+               <!-- Live Soundboard Card Badge -->
+               <transition name="sound-badge-pop">
+                 <div class="card-soundbite-pill" v-if="activeSoundbites['me']">
+                   <span class="cs-emoji">{{ activeSoundbites['me'].emoji }}</span>
+                   <span class="cs-label">{{ activeSoundbites['me'].label }}</span>
+                   <div class="cs-eq"><span></span><span></span><span></span></div>
+                 </div>
+               </transition>
+
                <div v-if="isScreenSharing" class="sharing-label presenter-label">
                  <ion-icon :icon="desktopOutline"></ion-icon> You are presenting
                  <button class="stop-present-pill" @click.stop="stopScreenShare">Stop</button>
@@ -259,6 +357,15 @@
                    </div>
                  </div>
                </div>
+               <!-- Live Soundboard Card Badge -->
+               <transition name="sound-badge-pop">
+                 <div class="card-soundbite-pill" v-if="activeSoundbites[String(p.id)]">
+                   <span class="cs-emoji">{{ activeSoundbites[String(p.id)].emoji }}</span>
+                   <span class="cs-label">{{ activeSoundbites[String(p.id)].label }}</span>
+                   <div class="cs-eq"><span></span><span></span><span></span></div>
+                 </div>
+               </transition>
+
                <div v-if="isRemoteScreenActive(p.id)" class="sharing-label">
                  <ion-icon :icon="desktopOutline"></ion-icon> {{ p.first_name || p.username }}'s screen
                </div>
@@ -281,6 +388,85 @@
                </div>
             </div>
           </div>
+
+          <!-- Collaborative Screen Graffiti & Ephemeral Laser Pointer Layer -->
+          <div 
+            class="graffiti-overlay" 
+            :class="{ 'is-active': isGraffitiActive }"
+            ref="graffitiContainer"
+            @pointerdown="handleGraffitiPointerDown"
+            @pointermove="handleGraffitiPointerMove"
+            @pointerup="handleGraffitiPointerUp"
+            @pointerleave="handleGraffitiPointerLeave"
+          >
+            <!-- Ephemeral Drawing Canvas -->
+            <canvas ref="graffitiCanvas" class="graffiti-canvas"></canvas>
+
+            <!-- Live Laser Pointers (Remote + Local) -->
+            <div 
+              v-for="laser in activeLaserPointers" 
+              :key="laser.id"
+              class="laser-pointer-dot"
+              :style="{ 
+                left: (laser.x * 100) + '%', 
+                top: (laser.y * 100) + '%',
+                '--laser-color': laser.color || '#ff0055'
+              }"
+            >
+              <div class="laser-core"></div>
+              <div class="laser-ring"></div>
+              <span class="laser-nametag">{{ laser.name }}</span>
+            </div>
+          </div>
+
+          <!-- Floating Screen Graffiti Toolbar -->
+          <transition name="graffiti-toolbar-pop">
+            <div class="graffiti-floating-toolbar" v-if="isGraffitiActive">
+              <div class="gft-mode-toggle">
+                <button 
+                  class="gft-btn" 
+                  :class="{ active: graffitiTool === 'laser' }"
+                  @click="graffitiTool = 'laser'"
+                  title="Laser Pointer Mode (Live beam + trail)"
+                >
+                  <span class="gft-icon">🔴</span>
+                  <span class="gft-txt">Laser</span>
+                </button>
+                <button 
+                  class="gft-btn" 
+                  :class="{ active: graffitiTool === 'doodle' }"
+                  @click="graffitiTool = 'doodle'"
+                  title="Neon Graffiti Doodle (Dissolves automatically)"
+                >
+                  <span class="gft-icon">✏️</span>
+                  <span class="gft-txt">Doodle</span>
+                </button>
+              </div>
+
+              <!-- Color Palette (Neon markers) -->
+              <div class="gft-colors" v-if="graffitiTool === 'doodle'">
+                <button 
+                  v-for="c in graffitiColors" 
+                  :key="c.value" 
+                  class="gft-color-dot"
+                  :class="{ active: activeGraffitiColor === c.value }"
+                  :style="{ background: c.value, boxShadow: activeGraffitiColor === c.value ? `0 0 10px ${c.value}` : 'none' }"
+                  @click="activeGraffitiColor = c.value"
+                  :title="c.name"
+                ></button>
+              </div>
+
+              <!-- Clear Action -->
+              <button class="gft-action-btn" @click="clearGraffitiCanvas(true)" title="Clear all doodles">
+                <ion-icon :icon="trashOutline"></ion-icon>
+              </button>
+
+              <!-- Close Toolbar -->
+              <button class="gft-action-btn close" @click="isGraffitiActive = false" title="Exit Graffiti Mode">
+                <ion-icon :icon="closeOutline"></ion-icon>
+              </button>
+            </div>
+          </transition>
         </div>
 
         <!-- Right Sidebar -->
@@ -386,8 +572,24 @@
 
           <!-- Live polls -->
           <div class="sidebar-body" v-if="activeSidebar === 'polls'">
-             <button v-if="isHost && !showPollCreate" class="rooms-create-btn" @click="showPollCreate = true">New poll</button>
+             <div class="polls-top-bar">
+               <button v-if="isHost && !showPollCreate" class="rooms-create-btn" @click="showPollCreate = true">New poll</button>
+               <button class="wheel-sidebar-btn" @click="openRouletteModal" title="Spin the Wheel / Speaker Roulette">
+                 <ion-icon :icon="diceOutline"></ion-icon>
+                 <span>Spin Wheel 🎡</span>
+               </button>
+             </div>
              <div v-if="isHost && showPollCreate" class="poll-create">
+               <!-- Quick Poll Presets -->
+               <div class="quick-poll-presets">
+                 <span class="preset-label">⚡ Fast Presets:</span>
+                 <div class="preset-chips">
+                   <button type="button" class="preset-chip" @click="applyPollPreset('yes_no')">👍 Yes / 👎 No</button>
+                   <button type="button" class="preset-chip" @click="applyPollPreset('ship_fix')">🚀 Ship / 🛠️ Fix</button>
+                   <button type="button" class="preset-chip" @click="applyPollPreset('hot_cold')">🔥 Hot / ❄️ Cold</button>
+                   <button type="button" class="preset-chip" @click="applyPollPreset('abc')">A / B / C</button>
+                 </div>
+               </div>
                <input v-model="pollQuestion" placeholder="Ask something…" class="poll-q-input" />
                <div v-for="(opt, i) in pollOptions" :key="i" class="poll-opt-row">
                  <input v-model="pollOptions[i]" :placeholder="`Option ${i + 1}`" class="poll-opt-input" />
@@ -457,6 +659,30 @@
                 </button>
               </div>
             </div>
+
+            <!-- AI TL;DR Notes Bar -->
+            <div class="ai-notes-bar">
+              <button 
+                class="ai-tldr-btn" 
+                :class="{ 'is-loading': isGeneratingTldr }" 
+                @click="generateAiTldr" 
+                :disabled="isGeneratingTldr"
+                title="Summarize meeting notes and discussion with AI"
+              >
+                <span class="ai-sparkle-icon">✨</span>
+                <span>{{ isGeneratingTldr ? 'Summarizing with AI...' : 'Generate AI TL;DR' }}</span>
+              </button>
+              <button 
+                v-if="hasGeneratedTldr" 
+                class="ai-post-chat-btn" 
+                @click="postTldrToChat"
+                title="Post TL;DR summary into In-Call Chat"
+              >
+                <ion-icon :icon="sendOutline"></ion-icon>
+                <span>Post to Chat</span>
+              </button>
+            </div>
+
             <textarea
               v-model="meetingNotes"
               @input="onNotesInput"
@@ -501,6 +727,272 @@
         </div>
       </transition>
 
+
+      <!-- Live Meme Soundbite Floating Room Toast -->
+      <transition name="soundbite-toast-anim">
+        <div class="room-soundbite-toast" v-if="latestSoundbite">
+          <span class="rst-icon">{{ latestSoundbite.emoji }}</span>
+          <span class="rst-text"><strong>{{ latestSoundbite.username }}</strong> dropped <em>{{ latestSoundbite.label }}</em></span>
+          <span class="rst-speaker">🔊</span>
+        </div>
+      </transition>
+
+      <!-- ── Gen Z Vibe & Reactions Dock ── -->
+      <transition name="dock-pop">
+        <div class="genz-vibe-dock" v-if="showReactionsDock" @click.stop>
+          <div class="vibe-dock-header">
+            <!-- Tab switcher -->
+            <div class="vibe-dock-tabs">
+              <button 
+                class="vibe-tab-btn" 
+                :class="{ active: activeVibeTab === 'vibes' }" 
+                @click="activeVibeTab = 'vibes'"
+              >
+                🔥 Vibes
+              </button>
+              <button 
+                class="vibe-tab-btn" 
+                :class="{ active: activeVibeTab === 'soundboard' }" 
+                @click="activeVibeTab = 'soundboard'"
+              >
+                🔊 SFX
+                <span v-if="soundboardCooldown > 0" class="tab-cooldown-badge">{{ soundboardCooldown }}s</span>
+              </button>
+              <button 
+                class="vibe-tab-btn" 
+                :class="{ active: activeVibeTab === 'beats' }" 
+                @click="activeVibeTab = 'beats'"
+              >
+                ☕ Beats
+                <span v-if="isVibePlaying" class="tab-pulse-dot"></span>
+              </button>
+            </div>
+            <div class="vibe-dock-tools">
+              <button 
+                v-if="activeVibeTab === 'vibes'"
+                class="danmaku-toggle-btn" 
+                :class="{ active: danmakuEnabled }" 
+                @click="danmakuEnabled = !danmakuEnabled"
+                :title="danmakuEnabled ? 'Disable flying comments' : 'Enable flying comments'"
+              >
+                💬 Bullet: {{ danmakuEnabled ? 'ON' : 'OFF' }}
+              </button>
+              <button class="vibe-dock-close" @click="showReactionsDock = false">✕</button>
+            </div>
+          </div>
+
+          <!-- TAB 1: Vibes & Live Reactions -->
+          <template v-if="activeVibeTab === 'vibes'">
+            <!-- Gen Z 1-Tap Slang Pills -->
+            <div class="slang-pills-row">
+              <button 
+                v-for="slang in genZSlangPills" 
+                :key="slang" 
+                class="slang-pill-btn"
+                @click="sendQuickSlang(slang)"
+              >
+                {{ slang }}
+              </button>
+            </div>
+
+            <!-- Spam Burst Emojis (TikTok heart style) -->
+            <div class="burst-emojis-row">
+              <button 
+                v-for="em in burstEmojis" 
+                :key="em" 
+                class="burst-emoji-btn"
+                @click="triggerEmojiBurst(em)"
+                :title="'Spam ' + em"
+              >
+                {{ em }}
+              </button>
+            </div>
+          </template>
+
+          <!-- TAB 2: Meme Soundboard with 4s Cooldown -->
+          <template v-else-if="activeVibeTab === 'soundboard'">
+            <!-- Cooldown notice bar -->
+            <div class="soundboard-cooldown-bar" v-if="soundboardCooldown > 0">
+              <span class="cooldown-spinner">⏳</span>
+              <span>Soundboard cooldown: <strong>{{ soundboardCooldown }}s</strong></span>
+            </div>
+
+            <!-- Sound Buttons Grid -->
+            <div class="meme-sound-grid">
+              <button 
+                v-for="snd in memeSoundList" 
+                :key="snd.id" 
+                class="meme-sound-btn"
+                :class="{ 'on-cooldown': soundboardCooldown > 0 }"
+                :disabled="soundboardCooldown > 0"
+                @click="triggerSoundboard(snd.id)"
+                :title="snd.label + ' (' + snd.tag + ')'"
+              >
+                <span class="ms-emoji">{{ snd.emoji }}</span>
+                <span class="ms-label">{{ snd.label }}</span>
+                <span class="ms-tag">{{ snd.tag }}</span>
+              </button>
+            </div>
+
+            <!-- SFX Volume & Mute Controls -->
+            <div class="soundboard-footer-controls">
+              <div class="sfx-vol-slider-wrap">
+                <ion-icon :icon="soundFxVolume > 0 && soundFxEnabled ? volumeHighOutline : micOffOutline"></ion-icon>
+                <input 
+                  type="range" 
+                  min="0" 
+                  max="1" 
+                  step="0.05" 
+                  v-model.number="soundFxVolume" 
+                  class="sfx-vol-slider"
+                  title="SFX Volume"
+                />
+                <span class="sfx-vol-val">{{ Math.round(soundFxVolume * 100) }}%</span>
+              </div>
+              <button 
+                class="sfx-mute-toggle" 
+                :class="{ muted: !soundFxEnabled }"
+                @click="soundFxEnabled = !soundFxEnabled"
+                :title="soundFxEnabled ? 'Mute all meme sounds' : 'Unmute meme sounds'"
+              >
+                {{ soundFxEnabled ? '🔊 SFX On' : '🔇 Muted' }}
+              </button>
+            </div>
+          </template>
+
+          <!-- TAB 3: Integrated Lofi & Study Beats Radio -->
+          <template v-else-if="activeVibeTab === 'beats'">
+            <!-- Now Playing Hero Card with CapCut Transition FX -->
+            <div 
+              class="lofi-hero-player" 
+              :class="[transitionFxClass, { 'is-transitioning': isTransitioningVibe }]"
+            >
+              <div class="lhp-avatar">{{ currentVibe.icon }}</div>
+              <div class="lhp-details">
+                <div class="lhp-title-row">
+                  <span class="lhp-title">{{ currentVibe.name }}</span>
+                  <div class="lofi-eq-bars" v-if="isVibePlaying">
+                    <span></span><span></span><span></span><span></span>
+                  </div>
+                </div>
+                <p class="lhp-desc">{{ currentVibe.desc }}</p>
+              </div>
+              <button 
+                class="lofi-play-btn" 
+                :class="{ 'is-playing': isVibePlaying }"
+                @click="toggleVibePlay"
+                :title="isVibePlaying ? 'Pause ambient beats' : 'Start ambient beats'"
+              >
+                <ion-icon :icon="isVibePlaying ? pauseOutline : playOutline"></ion-icon>
+                <span>{{ isVibePlaying ? 'PAUSE' : 'PLAY' }}</span>
+              </button>
+            </div>
+
+            <!-- Sound Transitions Bar -->
+            <div class="lofi-transitions-bar">
+              <div class="ltb-header">
+                <span class="ltb-title">✨ Sound Transitions</span>
+                <span class="ltb-badge">{{ activeTransitionLabel }}</span>
+              </div>
+              <div class="ltb-pills">
+                <button 
+                  v-for="t in transitionOptions" 
+                  :key="t.id" 
+                  class="ltb-pill"
+                  :class="{ 'is-selected': selectedTransition === t.id }"
+                  @click="setTransition(t.id)"
+                  :title="t.desc"
+                >
+                  <span class="ltb-icon">{{ t.icon }}</span>
+                  <span class="ltb-name">{{ t.name }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Upload Custom Beat Row -->
+            <div class="lofi-upload-row">
+              <input 
+                type="file" 
+                ref="customBeatInput" 
+                accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac" 
+                class="hidden-file-input" 
+                @change="handleCustomBeatUpload" 
+              />
+              <button 
+                class="lofi-upload-btn" 
+                @click="triggerCustomBeatSelect" 
+                :disabled="isUploadingBeat"
+                title="Upload MP3, WAV or custom study beats from your device"
+              >
+                <ion-icon :icon="cloudUploadOutline"></ion-icon>
+                <span>{{ isUploadingBeat ? 'Syncing beat with room...' : '+ Upload Custom Beat / MP3' }}</span>
+              </button>
+            </div>
+
+            <!-- Station Picker Grid -->
+            <div class="lofi-stations-grid">
+              <button 
+                v-for="track in allVibeTracks" 
+                :key="track.id" 
+                class="lofi-station-btn"
+                :class="{ 
+                  'is-selected': currentVibe.id === track.id, 
+                  'is-active': currentVibe.id === track.id && isVibePlaying,
+                  'is-custom': track.isCustom
+                }"
+                @click="selectVibeTrack(track)"
+              >
+                <span class="ls-icon">{{ track.icon }}</span>
+                <div class="ls-meta">
+                  <span class="ls-name">{{ track.name }}</span>
+                  <span class="ls-sub">{{ track.desc }}</span>
+                </div>
+                <span v-if="currentVibe.id === track.id && isVibePlaying" class="ls-badge">PLAYING</span>
+                <button 
+                  v-if="track.isCustom && !track.isRemote" 
+                  class="ls-delete-btn" 
+                  @click.stop="removeCustomTrack(track.id)" 
+                  title="Remove uploaded track"
+                >
+                  <ion-icon :icon="trashOutline"></ion-icon>
+                </button>
+              </button>
+            </div>
+
+            <!-- Volume & Room Sync Controls -->
+            <div class="lofi-footer-controls">
+              <div class="lofi-vol-wrap">
+                <ion-icon :icon="vibeVolume > 0 && isVibePlaying ? musicalNotesOutline : micOffOutline"></ion-icon>
+                <input 
+                  type="range" 
+                  min="0" 
+                  max="1" 
+                  step="0.05" 
+                  v-model.number="vibeVolume" 
+                  @input="updateVibeVolume"
+                  class="lofi-vol-slider"
+                  title="Music Volume"
+                />
+                <span class="lofi-vol-val">{{ Math.round(vibeVolume * 100) }}%</span>
+              </div>
+              <label class="lofi-broadcast-toggle" title="Broadcast and sync beats with everyone in this room">
+                <input type="checkbox" v-model="broadcastVibeToRoom" @change="syncVibeWithRoom" />
+                <span>Sync with Room</span>
+              </label>
+            </div>
+          </template>
+        </div>
+      </transition>
+
+      <!-- Quick Floating Spammer Button (Always accessible to spam 🔥) -->
+      <button 
+        class="floating-heart-spammer" 
+        @click.stop="triggerEmojiBurst('🔥')" 
+        title="Spam Fire Reaction (Tap rapidly!)"
+      >
+        <span class="spammer-icon">🔥</span>
+      </button>
+
       <!-- Controls Bar -->
       <div class="meeting-controls-wrapper" :class="{ 'with-sidebar': !!activeSidebar }">
         <div class="meeting-controls">
@@ -522,8 +1014,32 @@
             <button class="ctrl-btn" :class="{ 'active-share': isScreenSharing }" @click="toggleScreenShare" title="Present now">
               <ion-icon :icon="desktopOutline"></ion-icon>
             </button>
+            <button 
+              class="ctrl-btn graffiti-ctrl-btn" 
+              :class="{ 'active-graffiti': isGraffitiActive }" 
+              @click="toggleGraffitiMode" 
+              title="Screen Graffiti & Laser Pointer"
+            >
+              <ion-icon :icon="brushOutline"></ion-icon>
+            </button>
+            <!-- Clip Highlight Button -->
+            <button 
+              class="ctrl-btn" 
+              @click="openClipModal" 
+              title="Clip Highlight"
+            >
+              <ion-icon :icon="cutOutline"></ion-icon>
+            </button>
             <button class="ctrl-btn" :class="{ 'active-hand': handRaised }" @click="toggleHand" title="Raise hand">
               <ion-icon :icon="handLeftOutline"></ion-icon>
+            </button>
+            <!-- Feature 7: Spin the Wheel / Speaker Roulette -->
+            <button 
+              class="ctrl-btn wheel-ctrl-btn" 
+              @click="openRouletteModal" 
+              title="Spin the Wheel / Speaker Roulette"
+            >
+              <ion-icon :icon="diceOutline"></ion-icon>
             </button>
             <button class="ctrl-btn mobile-hide-ctrl" :class="{ 'active-share': bwMode !== 'auto' }" @click="cycleBwMode" :title="bwLabel">
               <ion-icon :icon="bwMode === 'audio' ? leafOutline : wifiOutline"></ion-icon>
@@ -553,6 +1069,20 @@
           </div>
           
           <div class="controls-right">
+             <!-- Meme Soundboard Quick Toggle -->
+             <button 
+               class="ctrl-btn small-btn soundboard-ctrl-btn" 
+               :class="{ 'active-vibe': showReactionsDock && activeVibeTab === 'soundboard' }" 
+               @click="openSoundboardDock" 
+               title="Live Meme Soundboard"
+             >
+                <ion-icon :icon="musicalNotesOutline"></ion-icon>
+                <span v-if="soundboardCooldown > 0" class="ctrl-cooldown-pill">{{ soundboardCooldown }}s</span>
+             </button>
+             <!-- Vibe & Reactions Dock Toggle -->
+             <button class="ctrl-btn small-btn vibe-btn" :class="{ 'active-vibe': showReactionsDock && activeVibeTab === 'vibes' }" @click="toggleVibesDock" title="Vibes & Live Reactions">
+                <ion-icon :icon="happyOutline"></ion-icon>
+             </button>
              <!-- Sidebar toggles also available here -->
              <button class="ctrl-btn small-btn" @click="toggleSidebar('participants')" :class="{ 'active-btn': activeSidebar === 'participants' }">
                 <ion-icon :icon="peopleOutline"></ion-icon>
@@ -571,6 +1101,30 @@
             <div class="sheet-handle"></div>
             <div class="sheet-title">More Meeting Options</div>
             <div class="sheet-items-grid">
+              <button class="sheet-item-btn" @click="openVibeBeatsDock(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="musicalNotesOutline"></ion-icon></div>
+                <span>Study Beats & Lofi</span>
+              </button>
+              <button class="sheet-item-btn" @click="openSoundboardDock(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="volumeHighOutline"></ion-icon></div>
+                <span>Meme Soundboard</span>
+              </button>
+              <button class="sheet-item-btn" @click="toggleGraffitiMode(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="brushOutline"></ion-icon></div>
+                <span>Screen Graffiti & Laser</span>
+              </button>
+              <button class="sheet-item-btn" @click="openCatchUpModal(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon">⚡</div>
+                <span>Catch Me Up</span>
+              </button>
+              <button class="sheet-item-btn" @click="openClipModal(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="cutOutline"></ion-icon></div>
+                <span>Clip Highlight</span>
+              </button>
+              <button class="sheet-item-btn" @click="openRouletteModal(); showMobileMoreMenu = false;">
+                <div class="sheet-item-icon"><ion-icon :icon="diceOutline"></ion-icon></div>
+                <span>Speaker Roulette & Wheel</span>
+              </button>
               <button class="sheet-item-btn" @click="toggleSidebar('notes'); showMobileMoreMenu = false;">
                 <div class="sheet-item-icon"><ion-icon :icon="documentTextOutline"></ion-icon></div>
                 <span>Shared Notes</span>
@@ -694,6 +1248,245 @@
 
     </div>
   
+      <!-- "Clip That! ✂️" Viral Highlight Modal -->
+      <transition name="modal-pop">
+        <div v-if="showClipModal" class="clip-modal-backdrop" @click.self="showClipModal = false">
+          <div class="clip-modal-card">
+            <div class="clip-modal-header">
+              <div class="cm-title-wrap">
+                <span class="cm-emoji">✂️</span>
+                <div>
+                  <h4 class="cm-title">Clip That! • Highlight Reel</h4>
+                  <p class="cm-sub">Capture & share memorable meeting moments</p>
+                </div>
+              </div>
+              <button class="cm-close-btn" @click="showClipModal = false">
+                <ion-icon :icon="closeOutline"></ion-icon>
+              </button>
+            </div>
+
+            <!-- Video Preview State -->
+            <div v-if="capturedClipUrl" class="clip-preview-container">
+              <video :src="capturedClipUrl" controls autoplay loop playsinline class="clip-preview-video"></video>
+              
+              <div class="clip-caption-box">
+                <input 
+                  type="text" 
+                  v-model="clipCaption" 
+                  placeholder="Add a viral caption (e.g. Best moment of the call! 🔥)" 
+                  class="clip-caption-input"
+                />
+              </div>
+
+              <div class="clip-actions-row">
+                <button class="clip-btn download" @click="downloadCapturedClip" title="Download video to device">
+                  <ion-icon :icon="cloudUploadOutline"></ion-icon>
+                  <span>Download</span>
+                </button>
+                <button class="clip-btn share-feed" :disabled="isPostingClip" @click="postClipToFeed" title="Post highlight clip to NexFi Timeline">
+                  <ion-icon :icon="sendOutline"></ion-icon>
+                  <span>{{ isPostingClip ? 'Sharing...' : 'Share to Feed 🚀' }}</span>
+                </button>
+                <button class="clip-btn reclip" @click="resetClipState" title="Record new clip">
+                  <span>Clip Again</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Recording / Action State -->
+            <div v-else class="clip-record-container">
+              <div v-if="isClippingInProgress" class="clip-progress-circle-wrap">
+                <div class="clip-countdown-num">{{ clipCountdown }}s</div>
+                <p class="clip-recording-txt">Recording live highlight reel...</p>
+                <div class="clip-meter-bar">
+                  <div class="clip-meter-fill" :style="{ width: ((clipTotalSeconds - clipCountdown) / clipTotalSeconds * 100) + '%' }"></div>
+                </div>
+                <button class="clip-stop-now-btn" @click="finishClipRecording">Finish Clip Now</button>
+              </div>
+
+              <div v-else class="clip-options-grid">
+                <button class="clip-opt-btn hero-opt" @click="startLiveClipRecording(15)">
+                  <span class="opt-icon">⚡</span>
+                  <div class="opt-meta">
+                    <span class="opt-title">Record Next 15s Highlight</span>
+                    <span class="opt-desc">Live countdown capturing speakers, screen share & audio</span>
+                  </div>
+                  <span class="opt-badge">HOT</span>
+                </button>
+
+                <button class="clip-opt-btn" @click="startLiveClipRecording(30)">
+                  <span class="opt-icon">🎬</span>
+                  <div class="opt-meta">
+                    <span class="opt-title">Record 30s Viral Reel</span>
+                    <span class="opt-desc">Longer capture for presentations and detailed demos</span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+
+      <!-- Feature 6: "Catch Me Up" Late Joiner Modal -->
+      <transition name="modal-pop">
+        <div v-if="showCatchUpModal" class="catchup-modal-backdrop" @click.self="showCatchUpModal = false">
+          <div class="catchup-modal-card">
+            <!-- Modal Header -->
+            <div class="catchup-modal-header">
+              <div class="catchup-title-wrap">
+                <span class="catchup-emoji">⚡</span>
+                <div>
+                  <h4 class="catchup-title">Catch Me Up</h4>
+                  <p class="catchup-sub">AI briefing • Catch up in 20s without interrupting the call</p>
+                </div>
+              </div>
+              <button class="catchup-close-btn" @click="showCatchUpModal = false">
+                <ion-icon :icon="closeOutline"></ion-icon>
+              </button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="catchup-modal-body">
+              <!-- Loading Skeleton -->
+              <div v-if="isFetchingCatchUp" class="catchup-loading">
+                <div class="catchup-spinner"></div>
+                <div class="catchup-loading-text">
+                  <strong>Generating Catch-Up Briefing...</strong>
+                  <span>Synthesizing live discussion, decisions, and chat context</span>
+                </div>
+              </div>
+
+              <!-- Briefing Content -->
+              <div v-else-if="catchUpContent" class="catchup-content">
+                <div class="catchup-status-meta">
+                  <span class="catchup-pill">⏱️ {{ formattedTime || 'In progress' }}</span>
+                  <span class="catchup-pill">👥 {{ participantCount }} in room</span>
+                  <span class="catchup-pill ai-pill">✨ AI Powered</span>
+                </div>
+                <div class="catchup-rendered-body" v-html="renderCatchUpMarkdown(catchUpContent)"></div>
+              </div>
+
+              <!-- Fallback Empty State -->
+              <div v-else class="catchup-empty">
+                <span class="catchup-empty-icon">🎧</span>
+                <h4>You're Right on Time!</h4>
+                <p>The call is just kicking off and no major topics have been logged yet. Unmute or drop a message to say hi!</p>
+              </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="catchup-modal-footer">
+              <button class="catchup-notes-link-btn" @click="toggleSidebar('notes'); showCatchUpModal = false;">
+                <ion-icon :icon="documentTextOutline"></ion-icon>
+                <span>Open Shared Notes</span>
+              </button>
+              <button class="catchup-confirm-btn" @click="showCatchUpModal = false">
+                <span>Got it, I'm ready! 👍</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </transition>
+
+      <!-- Feature 7: Spin the Wheel & Speaker Roulette Modal -->
+      <transition name="modal-pop">
+        <div v-if="showSpeakerRoulette" class="roulette-modal-backdrop" @click.self="showSpeakerRoulette = false">
+          <div class="roulette-modal-card">
+            <!-- Modal Header -->
+            <div class="roulette-modal-header">
+              <div class="roulette-title-wrap">
+                <span class="roulette-emoji">🎡</span>
+                <div>
+                  <h4 class="roulette-title">Spin the Wheel</h4>
+                  <p class="roulette-sub">Pick the next speaker or break the ice with fun challenges!</p>
+                </div>
+              </div>
+              <button class="roulette-close-btn" @click="showSpeakerRoulette = false">
+                <ion-icon :icon="closeOutline"></ion-icon>
+              </button>
+            </div>
+
+            <!-- Mode Selector Tabs -->
+            <div class="roulette-tabs">
+              <button 
+                class="roulette-tab" 
+                :class="{ active: rouletteMode === 'speakers' }" 
+                @click="setRouletteMode('speakers')"
+                :disabled="isWheelSpinning"
+              >
+                👥 Speaker Roulette
+              </button>
+              <button 
+                class="roulette-tab" 
+                :class="{ active: rouletteMode === 'icebreakers' }" 
+                @click="setRouletteMode('icebreakers')"
+                :disabled="isWheelSpinning"
+              >
+                🧊 Icebreakers
+              </button>
+              <button 
+                class="roulette-tab" 
+                :class="{ active: rouletteMode === 'custom' }" 
+                @click="setRouletteMode('custom')"
+                :disabled="isWheelSpinning"
+              >
+                🎯 Custom
+              </button>
+            </div>
+
+            <!-- Custom Input Row (if custom mode) -->
+            <div v-if="rouletteMode === 'custom'" class="roulette-custom-bar">
+              <input 
+                v-model="customWheelInput" 
+                placeholder="Option 1, Option 2, Option 3..." 
+                class="roulette-custom-input"
+                :disabled="isWheelSpinning"
+                @keyup.enter="updateCustomWheel"
+              />
+              <button class="roulette-apply-btn" @click="updateCustomWheel" :disabled="isWheelSpinning">Apply</button>
+            </div>
+
+            <!-- Wheel Stage -->
+            <div class="roulette-stage">
+              <div class="roulette-pointer-arrow">▼</div>
+              <div class="roulette-wheel-container">
+                <canvas ref="rouletteCanvasRef" width="340" height="340" class="roulette-canvas"></canvas>
+                <button 
+                  class="roulette-center-hub" 
+                  :disabled="isWheelSpinning" 
+                  @click="spinTheWheel()"
+                  title="Spin the Wheel!"
+                >
+                  <span class="hub-spin-text">{{ isWheelSpinning ? '🌀' : 'SPIN' }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Winner Result Banner -->
+            <div v-if="rouletteWinnerResult" class="roulette-winner-banner" :class="{ 'celebrate': hasLandedWinner }">
+              <div class="winner-tag">🎉 SELECTED</div>
+              <div class="winner-title">{{ rouletteWinnerResult }}</div>
+              <div v-if="rouletteMode === 'speakers'" class="winner-hint">Your turn to unmute and take the floor! 🎤</div>
+              <div v-else-if="rouletteMode === 'icebreakers'" class="winner-hint">Share your take with the room! 🔥</div>
+            </div>
+
+            <!-- Footer Actions -->
+            <div class="roulette-modal-footer">
+              <div class="roulette-sync-pill">
+                <span class="sync-dot"></span> Synced live to all attendees
+              </div>
+              <button 
+                class="roulette-spin-btn" 
+                :disabled="isWheelSpinning || currentWheelItems.length < 2" 
+                @click="spinTheWheel()"
+              >
+                {{ isWheelSpinning ? 'Spinning...' : 'Spin Again 🎯' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </transition>
+
       <!-- Saving recording indicator -->
       <div v-if="isSavingRecording" class="saving-rec-overlay">
         <div class="saving-rec-box">
@@ -718,6 +1511,8 @@ import {
   sendOutline, happyOutline, star, gridOutline, timeOutline, megaphoneOutline,
   volumeHighOutline, statsChartOutline, wifiOutline, leafOutline,
   helpCircleOutline, linkOutline, documentTextOutline, musicalNotesOutline,
+  playOutline, pauseOutline,
+  cloudUploadOutline, trashOutline, brushOutline,
   pin, pinOutline, sparklesOutline, diceOutline, cutOutline, copyOutline, shieldCheckmarkOutline
 } from 'ionicons/icons';
 import axios from 'axios';
@@ -756,6 +1551,215 @@ let audioCheckInterval = null;
 const activeSidebar = ref(null); // 'participants', 'chat', null
 const showReactions = ref(false);
 const activeReactions = ref([]);
+
+// ── Gen Z Feature #1: TikTok / Twitch Live Floating Danmaku & Emoji Burst ──
+const danmakuEnabled = ref(true);
+const flyingDanmakuList = ref([]);
+const activeEmojiBursts = ref([]);
+const showReactionsDock = ref(false);
+const recentStreamChats = ref([]);
+const danmakuTrackIndex = ref(0);
+
+// ── Gen Z Feature #2: Live Meme Soundboard (with Cooldown) ──
+const activeVibeTab = ref('vibes'); // 'vibes' | 'soundboard'
+const soundboardCooldown = ref(0);
+let soundboardCooldownTimer = null;
+const activeSoundbites = reactive({}); // userId -> { id, label, emoji, expiresAt }
+const latestSoundbite = ref(null);
+let soundbiteToastTimer = null;
+
+const memeSoundList = [
+  { id: 'vineboom', label: 'Vine Boom', emoji: '💥', tag: 'Bass Drop' },
+  { id: 'airhorn', label: 'MLG Airhorn', emoji: '📢', tag: 'Hype' },
+  { id: 'bruh', label: 'Bruh...', emoji: '💀', tag: 'Disbelief' },
+  { id: 'rimshot', label: 'Ba-Dum Tss', emoji: '🥁', tag: 'Punchline' },
+  { id: 'buzzer', label: 'Cringe / Cap', emoji: '❌', tag: 'Wrong' },
+  { id: 'applause', label: 'Applause', emoji: '👏', tag: 'Cheers' },
+  { id: 'crickets', label: 'Awkward Silence', emoji: '🦗', tag: 'Silence' },
+  { id: 'victory', label: 'Victory Chime', emoji: '🏆', tag: 'Level Up' },
+  { id: 'drumroll', label: 'Drum Roll', emoji: '🥁', tag: 'Suspense' },
+  { id: 'dramatic', label: 'Dun Dun Dun!', emoji: '😱', tag: 'Drama' }
+];
+
+const startSoundboardCooldown = (seconds = 4) => {
+  if (soundboardCooldownTimer) clearInterval(soundboardCooldownTimer);
+  soundboardCooldown.value = seconds;
+  soundboardCooldownTimer = setInterval(() => {
+    soundboardCooldown.value--;
+    if (soundboardCooldown.value <= 0) {
+      clearInterval(soundboardCooldownTimer);
+      soundboardCooldownTimer = null;
+      soundboardCooldown.value = 0;
+    }
+  }, 1000);
+};
+
+const recordActiveSoundbite = (userId, username, soundDef) => {
+  const idStr = String(userId);
+  activeSoundbites[idStr] = {
+    ...soundDef,
+    username,
+    expiresAt: Date.now() + 2800
+  };
+
+  latestSoundbite.value = {
+    ...soundDef,
+    username
+  };
+  if (soundbiteToastTimer) clearTimeout(soundbiteToastTimer);
+  soundbiteToastTimer = setTimeout(() => {
+    latestSoundbite.value = null;
+    soundbiteToastTimer = null;
+  }, 3200);
+
+  setTimeout(() => {
+    if (activeSoundbites[idStr] && Date.now() >= activeSoundbites[idStr].expiresAt) {
+      delete activeSoundbites[idStr];
+    }
+  }, 2900);
+};
+
+const triggerSoundboard = (soundId) => {
+  if (soundboardCooldown.value > 0) return;
+  const soundDef = memeSoundList.find(s => s.id === soundId) || { id: soundId, label: soundId, emoji: '🔊' };
+
+  startSoundboardCooldown(4);
+  playSynthesizedSound(soundDef.id, soundFxVolume.value);
+  const me = props.currentUser?.first_name || props.currentUser?.username || 'You';
+  recordActiveSoundbite('me', me, soundDef);
+
+  meshSend('all', 'sound_fx', {
+    type: soundDef.id,
+    label: soundDef.label,
+    emoji: soundDef.emoji,
+    senderId: String(props.currentUser?.id || 'me'),
+    username: me
+  });
+};
+
+const openVibeBeatsDock = () => {
+  if (showReactionsDock.value && activeVibeTab.value === 'beats') {
+    showReactionsDock.value = false;
+  } else {
+    activeVibeTab.value = 'beats';
+    showReactionsDock.value = true;
+  }
+};
+
+const openSoundboardDock = () => {
+  if (showReactionsDock.value && activeVibeTab.value === 'soundboard') {
+    showReactionsDock.value = false;
+  } else {
+    activeVibeTab.value = 'soundboard';
+    showReactionsDock.value = true;
+  }
+};
+
+const toggleVibesDock = () => {
+  if (showReactionsDock.value && activeVibeTab.value === 'vibes') {
+    showReactionsDock.value = false;
+  } else {
+    activeVibeTab.value = 'vibes';
+    showReactionsDock.value = true;
+  }
+};
+
+const genZSlangPills = [
+  '🔥 W',
+  '💀 NO CAP',
+  '🗣️ COOK',
+  '⚡ FR FR',
+  '🧢 L',
+  '🥶 SHEESH',
+  '🗿 CHAD',
+  '🍿 OOP-'
+];
+
+const burstEmojis = ['🔥', '❤️', '💀', '👏', '🎉', '🚀', '💯', '💩'];
+
+const triggerDanmakuComment = (msg) => {
+  if (!msg || !msg.message) return;
+  const text = String(msg.message).trim();
+  if (!text) return;
+
+  const senderName = msg.sender?.full_name || msg.sender?.username || 'Attendee';
+  const initial = (senderName || 'A')[0].toUpperCase();
+  const id = 'dmk_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+
+  // 1. TikTok Live style left stack (always visible even if horizontal danmaku is off)
+  const streamMsgId = 'stream_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  recentStreamChats.value.push({
+    id: streamMsgId,
+    senderName,
+    text,
+    isMe: String(msg.sender?.user_id) === String(props.currentUser?.id)
+  });
+  if (recentStreamChats.value.length > 4) {
+    recentStreamChats.value.shift();
+  }
+  setTimeout(() => {
+    recentStreamChats.value = recentStreamChats.value.filter(m => m.id !== streamMsgId);
+  }, 4800);
+
+  // 2. Flying horizontal Danmaku bullet
+  if (danmakuEnabled.value) {
+    const track = danmakuTrackIndex.value % 4;
+    danmakuTrackIndex.value++;
+    const speed = Math.max(6, Math.min(10, 13 - Math.min(text.length * 0.12, 5)));
+
+    flyingDanmakuList.value.push({
+      id,
+      text,
+      senderName,
+      initial,
+      track,
+      speed
+    });
+    setTimeout(() => {
+      flyingDanmakuList.value = flyingDanmakuList.value.filter(d => d.id !== id);
+    }, (speed + 1) * 1000);
+  }
+};
+
+const spawnLocalEmojiBurst = (emoji) => {
+  const count = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      const id = 'burst_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+      const startX = 65 + Math.random() * 26; // 65% to 91% horizontal width
+      const drift = (Math.random() - 0.5) * 80;
+      const rot = (Math.random() - 0.5) * 50;
+      const dur = 2.4 + Math.random() * 0.8;
+      activeEmojiBursts.value.push({
+        id,
+        emoji,
+        startX,
+        drift,
+        rot,
+        dur
+      });
+      setTimeout(() => {
+        activeEmojiBursts.value = activeEmojiBursts.value.filter(b => b.id !== id);
+      }, (dur + 0.3) * 1000);
+    }, i * 85);
+  }
+};
+
+const triggerEmojiBurst = (emoji) => {
+  spawnLocalEmojiBurst(emoji);
+  meshSend('all', 'danmaku_burst', { emoji });
+};
+
+const sendQuickSlang = (slang) => {
+  chatInput.value = slang;
+  sendChatMessage();
+  // Burst emoji particle too
+  const match = slang.match(/^([\p{Extended_Pictographic}])/u);
+  if (match) {
+    triggerEmojiBurst(match[1]);
+  }
+};
+
 const chatMessages = ref([]);
 const chatInput = ref('');
 const unreadChatCount = ref(0);
@@ -1803,10 +2807,24 @@ const handleSpaceSignal = async (e) => {
     } else if (d.kind === 'sound_fx') {
       if (soundFxEnabled.value && d.payload?.type) {
         playSynthesizedSound(d.payload.type, soundFxVolume.value);
-        showNetToast(`🔊 ${d.payload.username || 'Someone'}: ${d.payload.type.toUpperCase()}`);
+        const soundDef = memeSoundList.find(s => s.id === d.payload.type) || {
+          id: d.payload.type,
+          label: d.payload.label || d.payload.type.toUpperCase(),
+          emoji: d.payload.emoji || '🔊'
+        };
+        recordActiveSoundbite(fromId, d.payload.username || 'Attendee', soundDef);
+        showNetToast(`🔊 ${d.payload.username || 'Someone'}: ${soundDef.label}`);
       }
     } else if (d.kind === 'vibe_sync') {
       if (d.payload) handleRemoteVibeSync(d.payload);
+    } else if (d.kind === 'graffiti_laser') {
+      if (d.payload) handleRemoteLaser(fromId, d.payload);
+    } else if (d.kind === 'graffiti_stroke') {
+      if (d.payload) handleRemoteStroke(d.payload);
+    } else if (d.kind === 'graffiti_clear') {
+      clearGraffitiCanvas(false);
+    } else if (d.kind === 'wheel_spin') {
+      if (d.payload) handleRemoteWheelSpin(d.payload);
     } else if (d.kind === 'random_speaker') {
       if (d.payload) handleRemoteSpeakerPick(d.payload);
     } else if (d.kind === 'screen_state') {
@@ -1833,6 +2851,10 @@ const handleSpaceSignal = async (e) => {
         notesSynced.value = true;
         setTimeout(() => { notesSynced.value = false; }, 2000);
       }
+    } else if (d.kind === 'danmaku_burst') {
+      if (d.payload && d.payload.emoji) {
+        spawnLocalEmojiBurst(d.payload.emoji);
+      }
     } else if (d.kind === 'chat_msg') {
       if (d.payload && d.payload.message) {
         const incoming = d.payload;
@@ -1844,6 +2866,7 @@ const handleSpaceSignal = async (e) => {
         );
         if (!exists) {
           chatMessages.value.push(incoming);
+          triggerDanmakuComment(incoming);
           if (activeSidebar.value !== 'chat') {
             unreadChatCount.value++;
             showFloatingChatToast(incoming);
@@ -2148,10 +3171,11 @@ const scrollToBottom = () => {
    });
 };
 
-const sendChatMessage = async () => {
-  if (!chatInput.value.trim() || !props.space || !props.currentUser) return;
-  const msg = chatInput.value.trim();
-  chatInput.value = '';
+const sendChatMessage = async (customText) => {
+  const isCustom = typeof customText === 'string';
+  const msg = isCustom ? customText.trim() : (chatInput.value || '').trim();
+  if (!msg || !props.space || !props.currentUser) return;
+  if (!isCustom) chatInput.value = '';
 
   const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
   const timestamp = new Date().toISOString();
@@ -2173,6 +3197,7 @@ const sendChatMessage = async () => {
   // 1. Instant local display (0ms latency for sender!)
   chatMessages.value.push(msgItem);
   scrollToBottom();
+  triggerDanmakuComment(msgItem);
 
   // 2. Real-time broadcast to all peers via active WebSocket (< 50ms!)
   meshSend('all', 'chat_msg', msgItem);
@@ -2829,21 +3854,70 @@ const handleReaction = (e) => {
 };
 
 // ── Gen-Z WebAudio Soundboard Synthesizer ──────────────────────────────────
-const soundFxVolume = ref(0.65);
+const soundFxVolume = ref(1.0);
 const soundFxEnabled = ref(true);
 
-const playSynthesizedSound = (type, volume = 0.5) => {
+const playSynthesizedSound = (type, volume = 1.0) => {
+  if (!soundFxEnabled.value) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
     const masterGain = ctx.createGain();
-    masterGain.gain.value = volume;
-    masterGain.connect(ctx.destination);
+    // High-impact loud gain (maximized for clarity and presence)
+    masterGain.gain.value = Math.max(0, Math.min(volume * 1.35, 1.8));
+
+    // Dynamics compressor to maximize loudness without digital clipping
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(-12, ctx.currentTime);
+    compressor.knee.setValueAtTime(8, ctx.currentTime);
+    compressor.ratio.setValueAtTime(4, ctx.currentTime);
+    compressor.attack.setValueAtTime(0.003, ctx.currentTime);
+    compressor.release.setValueAtTime(0.25, ctx.currentTime);
+
+    masterGain.connect(compressor);
+    compressor.connect(ctx.destination);
+
+    // Route to recording mix bus if recording is active
+    if (compAudioCtx && compDest) {
+      try {
+        const recDest = ctx.createMediaStreamDestination();
+        compressor.connect(recDest);
+        mixStreamIntoRecording(recDest.stream);
+      } catch (_) {}
+    }
+
     const now = ctx.currentTime;
 
-    if (type === 'airhorn') {
+    if (type === 'vineboom') {
+      // 💥 High-Impact Vine Boom: 110Hz -> 26Hz sub drop + punchy low-passed thump
+      const osc = ctx.createOscillator();
+      const oscG = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.exponentialRampToValueAtTime(26, now + 0.65);
+      oscG.gain.setValueAtTime(1.4, now);
+      oscG.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      osc.connect(oscG); oscG.connect(masterGain);
+      osc.start(now); osc.stop(now + 0.95);
+
+      // Thump noise transient
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.35), ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.055));
+      const noise = ctx.createBufferSource(); noise.buffer = buf;
+      const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 220;
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(1.2, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      noise.connect(filter); filter.connect(ng); ng.connect(masterGain);
+      noise.start(now);
+    } else if (type === 'airhorn') {
+      // 📢 Loud MLG Triple Airhorn blast
       const freqs = [466.16, 466.16, 466.16];
-      const starts = [0, 0.12, 0.26];
-      const lens = [0.09, 0.09, 0.35];
+      const starts = [0, 0.11, 0.24];
+      const lens = [0.095, 0.095, 0.42];
       starts.forEach((st, i) => {
         const osc1 = ctx.createOscillator();
         const osc2 = ctx.createOscillator();
@@ -2851,95 +3925,356 @@ const playSynthesizedSound = (type, volume = 0.5) => {
         osc1.type = 'sawtooth';
         osc2.type = 'sawtooth';
         osc1.frequency.setValueAtTime(freqs[i], now + st);
-        osc2.frequency.setValueAtTime(freqs[i] * 1.008, now + st);
-        g.gain.setValueAtTime(0.3, now + st);
+        osc2.frequency.setValueAtTime(freqs[i] * 1.012, now + st);
+        g.gain.setValueAtTime(0.85, now + st);
         g.gain.exponentialRampToValueAtTime(0.001, now + st + lens[i]);
         osc1.connect(g); osc2.connect(g);
         g.connect(masterGain);
         osc1.start(now + st); osc2.start(now + st);
         osc1.stop(now + st + lens[i]); osc2.stop(now + st + lens[i]);
       });
-    } else if (type === 'applause') {
-      const bufferSize = Math.floor(ctx.sampleRate * 1.5);
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.8));
-      const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass'; filter.frequency.value = 1200; filter.Q.value = 1.2;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.4, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-      noise.connect(filter); filter.connect(g); g.connect(masterGain);
-      noise.start(now);
-    } else if (type === 'rimshot') {
-      const osc = ctx.createOscillator();
-      const oscG = ctx.createGain();
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.exponentialRampToValueAtTime(80, now + 0.12);
-      oscG.gain.setValueAtTime(0.5, now);
-      oscG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-      osc.connect(oscG); oscG.connect(masterGain);
-      osc.start(now); osc.stop(now + 0.12);
-      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.4), ctx.sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.1));
-      const n = ctx.createBufferSource(); n.buffer = buf;
-      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6000;
-      const g = ctx.createGain(); g.gain.setValueAtTime(0.3, now + 0.18);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
-      n.connect(f); f.connect(g); g.connect(masterGain);
-      n.start(now + 0.18);
     } else if (type === 'bruh') {
+      // 💀 Deep Vocal "Bruh" Formant
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(140, now);
-      osc.frequency.exponentialRampToValueAtTime(45, now + 0.6);
-      g.gain.setValueAtTime(0.6, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      osc.frequency.setValueAtTime(165, now);
+      osc.frequency.exponentialRampToValueAtTime(45, now + 0.65);
+      g.gain.setValueAtTime(1.3, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
       osc.connect(g); g.connect(masterGain);
-      osc.start(now); osc.stop(now + 0.65);
+      osc.start(now); osc.stop(now + 0.75);
+    } else if (type === 'rimshot') {
+      // 🥁 Ba-Dum-Tss Punchline Rimshot
+      const osc = ctx.createOscillator();
+      const oscG = ctx.createGain();
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.13);
+      oscG.gain.setValueAtTime(0.9, now);
+      oscG.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(oscG); oscG.connect(masterGain);
+      osc.start(now); osc.stop(now + 0.13);
+
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.45), ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.11));
+      const n = ctx.createBufferSource(); n.buffer = buf;
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 5000;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.7, now + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      n.connect(f); f.connect(g); g.connect(masterGain);
+      n.start(now + 0.18);
+    } else if (type === 'buzzer') {
+      // ❌ Loud Dissonant Cringe Error Buzzer
+      [145, 154].forEach(f => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(0.85, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+        osc.connect(g); g.connect(masterGain);
+        osc.start(now); osc.stop(now + 0.6);
+      });
+    } else if (type === 'applause') {
+      // 👏 Cheering Crowd Applause
+      const bufferSize = Math.floor(ctx.sampleRate * 1.7);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.95));
+      const noise = ctx.createBufferSource(); noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = 1300; filter.Q.value = 1.0;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.9, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.7);
+      noise.connect(filter); filter.connect(g); g.connect(masterGain);
+      noise.start(now);
     } else if (type === 'crickets') {
-      [0, 0.1, 0.35, 0.45].forEach(st => {
+      // 🦗 Awkward Silence Crickets
+      [0, 0.09, 0.32, 0.41, 0.75, 0.84].forEach(st => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine'; osc.frequency.value = 4600;
-        g.gain.setValueAtTime(0.12, now + st);
-        g.gain.exponentialRampToValueAtTime(0.001, now + st + 0.06);
+        g.gain.setValueAtTime(0.45, now + st);
+        g.gain.exponentialRampToValueAtTime(0.001, now + st + 0.065);
         osc.connect(g); g.connect(masterGain);
-        osc.start(now + st); osc.stop(now + st + 0.06);
+        osc.start(now + st); osc.stop(now + st + 0.065);
+      });
+    } else if (type === 'victory') {
+      // 🏆 Triumphant Fanfare (C5 -> E5 -> G5 -> C6)
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      notes.forEach((f, idx) => {
+        const st = idx * 0.11;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, now + st);
+        g.gain.setValueAtTime(0.85, now + st);
+        g.gain.exponentialRampToValueAtTime(0.001, now + st + (idx === 3 ? 0.8 : 0.3));
+        osc.connect(g); g.connect(masterGain);
+        osc.start(now + st); osc.stop(now + st + (idx === 3 ? 0.8 : 0.3));
+      });
+    } else if (type === 'drumroll') {
+      // 🥁 Suspenseful Snare Drum Roll
+      for (let i = 0; i < 22; i++) {
+        const st = i * 0.05;
+        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.045), ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let j = 0; j < d.length; j++) d[j] = (Math.random() * 2 - 1) * Math.exp(-j / (ctx.sampleRate * 0.012));
+        const noise = ctx.createBufferSource(); noise.buffer = buf;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.2 + (i / 22) * 0.7, now + st);
+        noise.connect(g); g.connect(masterGain);
+        noise.start(now + st);
+      }
+      setTimeout(() => playSynthesizedSound('rimshot', volume), 1120);
+    } else if (type === 'dramatic') {
+      // 😱 "Dun Dun Dun!" Suspense Chords
+      const chords = [
+        { freqs: [293.66, 349.23, 440.00], st: 0, dur: 0.35 },
+        { freqs: [277.18, 329.63, 392.00], st: 0.4, dur: 0.35 },
+        { freqs: [261.63, 311.13, 392.00], st: 0.85, dur: 1.3 }
+      ];
+      chords.forEach(c => {
+        c.freqs.forEach(f => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, now + c.st);
+          g.gain.setValueAtTime(0.55, now + c.st);
+          g.gain.exponentialRampToValueAtTime(0.001, now + c.st + c.dur);
+          osc.connect(g); g.connect(masterGain);
+          osc.start(now + c.st); osc.stop(now + c.st + c.dur);
+        });
       });
     } else if (type === 'ding') {
       [1046.5, 2093].forEach((f, idx) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine'; osc.frequency.value = f;
-        g.gain.setValueAtTime(0.25 / (idx + 1), now);
+        g.gain.setValueAtTime(0.6 / (idx + 1), now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
         osc.connect(g); g.connect(masterGain);
         osc.start(now); osc.stop(now + 1.2);
       });
     }
-    setTimeout(() => { if (ctx.state !== 'closed') ctx.close().catch(() => {}); }, 2500);
+    setTimeout(() => { if (ctx.state !== 'closed') ctx.close().catch(() => {}); }, 3200);
   } catch (err) {
     console.warn('SFX synthesis failed', err);
   }
 };
 
 const triggerSoundFx = (type) => {
-  playSynthesizedSound(type, soundFxVolume.value);
-  const me = props.currentUser?.first_name || props.currentUser?.username || 'You';
-  meshSend('all', 'sound_fx', { type, username: me });
-  showNetToast(`🔊 SFX sent: ${type.toUpperCase()}`);
+  triggerSoundboard(type);
 };
 
-// ── Focus Lounge / Ambient Lo-Fi Radio ─────────────────────────────────────
+// ── Focus Lounge / Ambient Lo-Fi Radio & Custom Beats ───────────────────────
 const showVibeModal = ref(false);
 const isVibePlaying = ref(false);
 const vibeVolume = ref(0.35);
 const broadcastVibeToRoom = ref(false);
+const customVibeTracks = ref([]);
+const isUploadingBeat = ref(false);
+const customBeatInput = ref(null);
+
+// ── Sound Transitions Engine ────────────────────────────────────────────────
+const transitionOptions = [
+  { id: 'crossfade', name: 'Crossfade', icon: '🎚️', desc: 'Smooth equal-power blend into next beat' },
+  { id: 'scratch', name: 'Vinyl Scratch', icon: '💽', desc: 'DJ scratch spin-back into next track' },
+  { id: 'sweep', name: 'Underwater', icon: '🌊', desc: 'Low-pass filter dive & resonant whoosh' },
+  { id: 'tapestop', name: 'Tape Stop', icon: '⚡', desc: 'Analog tape pitch drop slowdown' },
+  { id: 'whoosh', name: 'Whoosh', icon: '💨', desc: 'Fast air riser & 808 sub impact drop' }
+];
+const selectedTransition = ref('crossfade');
+const isTransitioningVibe = ref(false);
+const transitionFxClass = ref('');
+
+const activeTransitionLabel = computed(() => {
+  const found = transitionOptions.find(t => t.id === selectedTransition.value);
+  return found ? found.name : 'Crossfade';
+});
+
+const setTransition = (id) => {
+  selectedTransition.value = id;
+  const found = transitionOptions.find(t => t.id === id);
+  if (found) {
+    showNetToast(`✨ Sound Transition set to: ${found.icon} ${found.name}`);
+  }
+};
+
+const playTransitionSound = (transType, volScale = 1.0) => {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = Math.min(vibeVolume.value * 1.5 * volScale, 0.85);
+    master.connect(ctx.destination);
+
+    if (transType === 'scratch') {
+      // 💽 DJ Vinyl Scratch Spin-Back
+      const bufSize = Math.floor(ctx.sampleRate * 0.45);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufSize) * Math.PI);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1300, now);
+      bp.frequency.exponentialRampToValueAtTime(280, now + 0.45);
+      bp.Q.value = 3.2;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.7, now);
+      ng.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+      noise.connect(bp); bp.connect(ng); ng.connect(master);
+      noise.start(now);
+
+      [
+        { startFreq: 260, endFreq: 780, st: 0, dur: 0.08 },
+        { startFreq: 740, endFreq: 210, st: 0.09, dur: 0.09 },
+        { startFreq: 920, endFreq: 80, st: 0.19, dur: 0.25 }
+      ].forEach(pass => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(pass.startFreq, now + pass.st);
+        osc.frequency.exponentialRampToValueAtTime(pass.endFreq, now + pass.st + pass.dur);
+        g.gain.setValueAtTime(0.75, now + pass.st);
+        g.gain.exponentialRampToValueAtTime(0.01, now + pass.st + pass.dur);
+        osc.connect(g); g.connect(master);
+        osc.start(now + pass.st);
+        osc.stop(now + pass.st + pass.dur);
+      });
+    } else if (transType === 'sweep') {
+      // 🌊 Underwater Low-pass Resonant Dive & Whoosh
+      const bufSize = Math.floor(ctx.sampleRate * 0.55);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(3200, now);
+      filter.frequency.exponentialRampToValueAtTime(130, now + 0.42);
+      filter.Q.value = 5.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.85, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.52);
+      noise.connect(filter); filter.connect(g); g.connect(master);
+      noise.start(now);
+    } else if (transType === 'tapestop') {
+      // ⚡ Analog Tape Stop / Braking Motor
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(30, now + 0.42);
+      g.gain.setValueAtTime(0.85, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.42);
+      osc.connect(g); g.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.45);
+    } else if (transType === 'whoosh') {
+      // 💨 Cinematic Air Whoosh & 808 Sub Drop
+      const bufSize = Math.floor(ctx.sampleRate * 0.45);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(260, now);
+      filter.frequency.exponentialRampToValueAtTime(3400, now + 0.22);
+      filter.frequency.exponentialRampToValueAtTime(280, now + 0.44);
+      filter.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.85, now);
+      g.gain.exponentialRampToValueAtTime(0.01, now + 0.44);
+      noise.connect(filter); filter.connect(g); g.connect(master);
+      noise.start(now);
+
+      const sub = ctx.createOscillator();
+      const subG = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(120, now + 0.26);
+      sub.frequency.exponentialRampToValueAtTime(45, now + 0.46);
+      subG.gain.setValueAtTime(0.9, now + 0.26);
+      subG.gain.exponentialRampToValueAtTime(0.01, now + 0.46);
+      sub.connect(subG); subG.connect(master);
+      sub.start(now + 0.26);
+      sub.stop(now + 0.48);
+    }
+    setTimeout(() => { if (ctx.state !== 'closed') ctx.close().catch(() => {}); }, 1600);
+  } catch (err) {
+    console.warn('CapCut transition sound error', err);
+  }
+};
+
+const executeVibeTransition = async (newTrack, transitionType = 'crossfade') => {
+  isTransitioningVibe.value = true;
+  transitionFxClass.value = `fx-${transitionType}`;
+  setTimeout(() => {
+    isTransitioningVibe.value = false;
+    transitionFxClass.value = '';
+  }, 750);
+
+  if (transitionType === 'crossfade') {
+    // Fade out old track over 450ms
+    if (vibeGainNode && vibeAudioCtx) {
+      const now = vibeAudioCtx.currentTime;
+      vibeGainNode.gain.setValueAtTime(vibeVolume.value, now);
+      vibeGainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    }
+    if (vibeAudioEl) {
+      let v = vibeVolume.value;
+      const step = v / 8;
+      const fi = setInterval(() => {
+        v -= step;
+        if (v <= 0.02) {
+          clearInterval(fi);
+          if (vibeAudioEl) { vibeAudioEl.pause(); }
+        } else if (vibeAudioEl) {
+          vibeAudioEl.volume = v;
+        }
+      }, 55);
+    }
+    setTimeout(async () => {
+      if (newTrack.isCustom) {
+        await playCustomAudio(newTrack);
+      } else {
+        startProceduralVibe(newTrack.id);
+      }
+    }, 380);
+  } else {
+    // SFX transition: Vinyl Scratch, Underwater, Tape Stop, Whoosh
+    playTransitionSound(transitionType, 1.0);
+
+    // Mute outgoing track quickly
+    if (vibeGainNode && vibeAudioCtx) {
+      vibeGainNode.gain.setValueAtTime(0.001, vibeAudioCtx.currentTime);
+    }
+    if (vibeAudioEl) {
+      try { vibeAudioEl.pause(); } catch(_) {}
+    }
+
+    const dropDelay = transitionType === 'scratch' ? 380 :
+                      transitionType === 'sweep' ? 360 :
+                      transitionType === 'tapestop' ? 420 : 320;
+
+    setTimeout(async () => {
+      if (newTrack.isCustom) {
+        await playCustomAudio(newTrack);
+      } else {
+        startProceduralVibe(newTrack.id);
+      }
+    }, dropDelay);
+  }
+};
 
 const vibeTracks = [
   { id: 'lofi', name: 'Chill Lofi Chords', desc: 'Warm jazz rhodes chords & study vibes', icon: '☕' },
@@ -2947,12 +4282,18 @@ const vibeTracks = [
   { id: 'space', name: 'Deep Space Drone', desc: '432Hz deep focus alpha waves', icon: '🌌' },
   { id: 'synth', name: 'Sunrise Synthwave', desc: 'Retro chill analog ambient chords', icon: '🌅' }
 ];
+
+const allVibeTracks = computed(() => {
+  return [...customVibeTracks.value, ...vibeTracks];
+});
+
 const currentVibe = ref(vibeTracks[0]);
 
 let vibeAudioCtx = null;
 let vibeGainNode = null;
 let vibeNodes = [];
 let vibeInterval = null;
+let vibeAudioEl = null;
 
 const stopProceduralVibe = () => {
   if (vibeInterval) { clearInterval(vibeInterval); vibeInterval = null; }
@@ -2964,16 +4305,52 @@ const stopProceduralVibe = () => {
     try { vibeAudioCtx.close(); } catch (_) {}
     vibeAudioCtx = null;
   }
+  if (vibeAudioEl) {
+    try {
+      vibeAudioEl.pause();
+      vibeAudioEl.currentTime = 0;
+    } catch (_) {}
+  }
   isVibePlaying.value = false;
+};
+
+const playCustomAudio = async (track) => {
+  stopProceduralVibe();
+  if (!vibeAudioEl) {
+    vibeAudioEl = new Audio();
+    vibeAudioEl.loop = true;
+  }
+  const rawSrc = track.remoteUrl || track.url;
+  const fullSrc = rawSrc.startsWith('http') || rawSrc.startsWith('blob:') ? rawSrc : `${API_URL}${rawSrc}`;
+  vibeAudioEl.src = fullSrc;
+  vibeAudioEl.volume = vibeVolume.value;
+  try {
+    await vibeAudioEl.play();
+    isVibePlaying.value = true;
+  } catch (err) {
+    console.warn('Custom beat audio play error', err);
+  }
 };
 
 const startProceduralVibe = (trackId) => {
   stopProceduralVibe();
   try {
     vibeAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (vibeAudioCtx.state === 'suspended') {
+      vibeAudioCtx.resume().catch(() => {});
+    }
     vibeGainNode = vibeAudioCtx.createGain();
     vibeGainNode.gain.value = vibeVolume.value;
     vibeGainNode.connect(vibeAudioCtx.destination);
+
+    // Route ambient music into composite recording if recording is active
+    if (compAudioCtx && compDest) {
+      try {
+        const streamDest = vibeAudioCtx.createMediaStreamDestination();
+        vibeGainNode.connect(streamDest);
+        mixStreamIntoRecording(streamDest.stream);
+      } catch (_) {}
+    }
 
     if (trackId === 'rain') {
       const bufferSize = vibeAudioCtx.sampleRate * 2;
@@ -3044,15 +4421,130 @@ const startProceduralVibe = (trackId) => {
   }
 };
 
+const triggerCustomBeatSelect = () => {
+  if (customBeatInput.value) {
+    customBeatInput.value.value = '';
+    customBeatInput.value.click();
+  }
+};
+
+const handleCustomBeatUpload = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+
+  const rawTitle = file.name.replace(/\.[^/.]+$/, '').trim() || 'Custom Beat';
+  const localUrl = URL.createObjectURL(file);
+  const trackId = `custom_${Date.now()}`;
+
+  const newTrack = {
+    id: trackId,
+    name: rawTitle,
+    desc: 'Uploaded custom beat',
+    icon: '🎵',
+    isCustom: true,
+    isRemote: false,
+    url: localUrl,
+    remoteUrl: null,
+    file: file
+  };
+
+  customVibeTracks.value.unshift(newTrack);
+  currentVibe.value = newTrack;
+  await playCustomAudio(newTrack);
+  showNetToast(`🎵 Uploaded: ${rawTitle}`);
+
+  if (broadcastVibeToRoom.value) {
+    await uploadAndBroadcastBeat(newTrack);
+  }
+};
+
+const uploadAndBroadcastBeat = async (track) => {
+  if (!track || !track.file || track.remoteUrl) {
+    syncVibeWithRoom();
+    return;
+  }
+  try {
+    isUploadingBeat.value = true;
+    const formData = new FormData();
+    formData.append('audio', track.file);
+    const spaceId = props.space?.id || 0;
+    const res = await axios.post(`${API_URL}/api/audio-spaces/${spaceId}/upload-beat`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    if (res.data?.success && res.data?.url) {
+      track.remoteUrl = res.data.url;
+      syncVibeWithRoom();
+      showNetToast('📡 Beat synced with room participants');
+    }
+  } catch (err) {
+    console.warn('Failed to upload beat to server:', err);
+    showNetToast('⚠️ Local audio playing (Room sync failed)');
+  } finally {
+    isUploadingBeat.value = false;
+  }
+};
+
+const removeCustomTrack = (id) => {
+  if (currentVibe.value?.id === id) {
+    stopProceduralVibe();
+    currentVibe.value = vibeTracks[0];
+  }
+  customVibeTracks.value = customVibeTracks.value.filter(t => t.id !== id);
+};
+
 const toggleVibePlay = () => {
-  if (isVibePlaying.value) stopProceduralVibe();
-  else startProceduralVibe(currentVibe.value.id);
+  if (isVibePlaying.value) {
+    stopProceduralVibe();
+  } else {
+    if (currentVibe.value?.isCustom) {
+      playCustomAudio(currentVibe.value);
+    } else {
+      startProceduralVibe(currentVibe.value.id);
+    }
+  }
   if (broadcastVibeToRoom.value) syncVibeWithRoom();
 };
 
-const selectVibeTrack = (track) => {
+const selectVibeTrack = async (track) => {
+  const isDifferentTrack = currentVibe.value?.id !== track.id;
   currentVibe.value = track;
-  if (isVibePlaying.value) startProceduralVibe(track.id);
+
+  if (isVibePlaying.value) {
+    if (isDifferentTrack) {
+      await executeVibeTransition(track, selectedTransition.value);
+    } else {
+      stopProceduralVibe();
+    }
+  } else {
+    // Start playing the clicked track with the chosen sound transition
+    if (selectedTransition.value !== 'crossfade') {
+      playTransitionSound(selectedTransition.value, 1.0);
+      isTransitioningVibe.value = true;
+      transitionFxClass.value = `fx-${selectedTransition.value}`;
+      setTimeout(() => {
+        isTransitioningVibe.value = false;
+        transitionFxClass.value = '';
+      }, 750);
+
+      const dropDelay = selectedTransition.value === 'scratch' ? 380 :
+                        selectedTransition.value === 'sweep' ? 360 :
+                        selectedTransition.value === 'tapestop' ? 420 : 320;
+      setTimeout(async () => {
+        if (track.isCustom) {
+          await playCustomAudio(track);
+        } else {
+          startProceduralVibe(track.id);
+        }
+      }, dropDelay);
+    } else {
+      if (track.isCustom) {
+        await playCustomAudio(track);
+      } else {
+        startProceduralVibe(track.id);
+      }
+    }
+  }
+
   if (broadcastVibeToRoom.value) syncVibeWithRoom();
 };
 
@@ -3060,95 +4552,830 @@ const updateVibeVolume = () => {
   if (vibeGainNode && vibeAudioCtx) {
     vibeGainNode.gain.setValueAtTime(vibeVolume.value, vibeAudioCtx.currentTime);
   }
+  if (vibeAudioEl) {
+    vibeAudioEl.volume = vibeVolume.value;
+  }
 };
 
-const syncVibeWithRoom = () => {
+const syncVibeWithRoom = async () => {
+  if (!broadcastVibeToRoom.value) return;
+
+  if (currentVibe.value?.isCustom && !currentVibe.value?.remoteUrl && currentVibe.value?.file) {
+    await uploadAndBroadcastBeat(currentVibe.value);
+    return;
+  }
+
   meshSend('all', 'vibe_sync', {
     trackId: currentVibe.value.id,
+    isCustom: !!currentVibe.value.isCustom,
+    trackUrl: currentVibe.value.remoteUrl || null,
+    name: currentVibe.value.name,
+    transition: selectedTransition.value,
     playing: isVibePlaying.value
   });
 };
 
-const handleRemoteVibeSync = (payload) => {
+const handleRemoteVibeSync = async (payload) => {
+  if (payload.isCustom && payload.trackUrl) {
+    let found = customVibeTracks.value.find(t => t.id === payload.trackId || t.remoteUrl === payload.trackUrl);
+    if (!found) {
+      found = {
+        id: payload.trackId,
+        name: payload.name || 'Shared Beat',
+        desc: 'Shared by room participant',
+        icon: '🎵',
+        isCustom: true,
+        isRemote: true,
+        remoteUrl: payload.trackUrl,
+        url: payload.trackUrl
+      };
+      customVibeTracks.value.unshift(found);
+    }
+    const wasPlaying = isVibePlaying.value;
+    currentVibe.value = found;
+    if (payload.playing) {
+      if (wasPlaying && payload.transition) {
+        await executeVibeTransition(found, payload.transition);
+      } else if (!wasPlaying) {
+        playCustomAudio(found);
+      }
+      showNetToast(`🎧 Playing shared beat: ${found.name}`);
+    } else if (!payload.playing && isVibePlaying.value) {
+      stopProceduralVibe();
+    }
+    return;
+  }
+
   const found = vibeTracks.find(t => t.id === payload.trackId);
-  if (found) currentVibe.value = found;
-  if (payload.playing && !isVibePlaying.value) {
-    startProceduralVibe(payload.trackId);
-    showNetToast(`🎧 Focus Lounge started: ${found ? found.name : ''}`);
-  } else if (!payload.playing && isVibePlaying.value) {
-    stopProceduralVibe();
+  if (found) {
+    const wasPlaying = isVibePlaying.value;
+    currentVibe.value = found;
+    if (payload.playing) {
+      if (wasPlaying && payload.transition) {
+        await executeVibeTransition(found, payload.transition);
+      } else if (!wasPlaying) {
+        startProceduralVibe(payload.trackId);
+      }
+      showNetToast(`🎧 Focus Lounge: ${found.name}`);
+    } else if (!payload.playing && isVibePlaying.value) {
+      stopProceduralVibe();
+    }
   }
 };
 
-// ── Spin the Wheel / Next Speaker Icebreaker ──────────────────────────────
+// ── Screen Graffiti & Ephemeral Laser Pointer ──────────────────────────────
+const isGraffitiActive = ref(false);
+const graffitiTool = ref('laser'); // 'laser' | 'doodle'
+const graffitiContainer = ref(null);
+const graffitiCanvas = ref(null);
+
+const graffitiColors = [
+  { name: 'Neon Cyan', value: '#00f5d4' },
+  { name: 'Hot Pink', value: '#f72585' },
+  { name: 'Electric Yellow', value: '#fee440' },
+  { name: 'Acid Green', value: '#70e000' }
+];
+const activeGraffitiColor = ref(graffitiColors[0].value);
+
+const localLaser = ref(null);
+const remoteLasers = reactive({});
+const doodleStrokes = reactive([]);
+let graffitiRaf = null;
+let isDrawingDoodle = false;
+let currentStrokeId = null;
+let lastLaserBroadcast = 0;
+
+const activeLaserPointers = computed(() => {
+  const list = Object.values(remoteLasers).filter(l => l.active);
+  if (localLaser.value && localLaser.value.active) {
+    list.push(localLaser.value);
+  }
+  return list;
+});
+
+const syncCanvasSize = () => {
+  const container = graffitiContainer.value;
+  const canvas = graffitiCanvas.value;
+  if (!container || !canvas) return;
+  const rect = container.getBoundingClientRect();
+  canvas.width = Math.floor(rect.width) || 300;
+  canvas.height = Math.floor(rect.height) || 150;
+};
+
+const renderGraffiti = () => {
+  const canvas = graffitiCanvas.value;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const now = Date.now();
+  const LIFETIME = 3500; // 3.5s dissolve
+
+  for (let i = doodleStrokes.length - 1; i >= 0; i--) {
+    const s = doodleStrokes[i];
+    const age = now - s.createdAt;
+    if (age >= LIFETIME) {
+      doodleStrokes.splice(i, 1);
+      continue;
+    }
+
+    const opacity = Math.max(0, 1 - (age / LIFETIME));
+    if (!s.points || s.points.length < 2) continue;
+
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = s.color;
+
+    ctx.beginPath();
+    ctx.moveTo(s.points[0].x * w, s.points[0].y * h);
+    for (let j = 1; j < s.points.length; j++) {
+      ctx.lineTo(s.points[j].x * w, s.points[j].y * h);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  graffitiRaf = requestAnimationFrame(renderGraffiti);
+};
+
+const toggleGraffitiMode = () => {
+  isGraffitiActive.value = !isGraffitiActive.value;
+  if (isGraffitiActive.value) {
+    nextTick(() => {
+      syncCanvasSize();
+      if (!graffitiRaf) renderGraffiti();
+    });
+    showNetToast(`✏️ Screen Graffiti & Laser turned ON`);
+  } else {
+    handleGraffitiPointerUp();
+    showNetToast(`Screen Graffiti turned OFF`);
+  }
+};
+
+const clearGraffitiCanvas = (broadcast = true) => {
+  doodleStrokes.length = 0;
+  if (broadcast) {
+    meshSend('all', 'graffiti_clear', {});
+    showNetToast('🧹 Doodles cleared');
+  }
+};
+
+const handleGraffitiPointerDown = (e) => {
+  if (!isGraffitiActive.value) return;
+  const rect = graffitiContainer.value?.getBoundingClientRect();
+  if (!rect || rect.width === 0 || rect.height === 0) return;
+  const nx = (e.clientX - rect.left) / rect.width;
+  const ny = (e.clientY - rect.top) / rect.height;
+
+  if (graffitiTool.value === 'laser') {
+    localLaser.value = {
+      id: 'local_laser',
+      x: nx,
+      y: ny,
+      color: activeGraffitiColor.value,
+      name: props.currentUser?.username || 'You',
+      active: true
+    };
+    meshSend('all', 'graffiti_laser', {
+      x: nx,
+      y: ny,
+      color: activeGraffitiColor.value,
+      name: props.currentUser?.username || 'You',
+      active: true
+    });
+  } else if (graffitiTool.value === 'doodle') {
+    isDrawingDoodle = true;
+    currentStrokeId = `s_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    doodleStrokes.push({
+      id: currentStrokeId,
+      color: activeGraffitiColor.value,
+      points: [{ x: nx, y: ny }],
+      createdAt: Date.now()
+    });
+    meshSend('all', 'graffiti_stroke', {
+      type: 'start',
+      strokeId: currentStrokeId,
+      color: activeGraffitiColor.value,
+      point: { x: nx, y: ny }
+    });
+  }
+};
+
+const handleGraffitiPointerMove = (e) => {
+  if (!isGraffitiActive.value) return;
+  const rect = graffitiContainer.value?.getBoundingClientRect();
+  if (!rect || rect.width === 0 || rect.height === 0) return;
+  const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  const now = Date.now();
+
+  if (graffitiTool.value === 'laser' && localLaser.value?.active) {
+    localLaser.value.x = nx;
+    localLaser.value.y = ny;
+    if (now - lastLaserBroadcast > 40) {
+      lastLaserBroadcast = now;
+      meshSend('all', 'graffiti_laser', {
+        x: nx,
+        y: ny,
+        color: activeGraffitiColor.value,
+        name: props.currentUser?.username || 'You',
+        active: true
+      });
+    }
+  } else if (graffitiTool.value === 'doodle' && isDrawingDoodle && currentStrokeId) {
+    const stroke = doodleStrokes.find(s => s.id === currentStrokeId);
+    if (stroke) {
+      stroke.points.push({ x: nx, y: ny });
+      if (now - lastLaserBroadcast > 35) {
+        lastLaserBroadcast = now;
+        meshSend('all', 'graffiti_stroke', {
+          type: 'chunk',
+          strokeId: currentStrokeId,
+          color: activeGraffitiColor.value,
+          point: { x: nx, y: ny }
+        });
+      }
+    }
+  }
+};
+
+const handleGraffitiPointerUp = () => {
+  if (graffitiTool.value === 'laser' && localLaser.value?.active) {
+    localLaser.value.active = false;
+    meshSend('all', 'graffiti_laser', { active: false });
+  } else if (graffitiTool.value === 'doodle' && isDrawingDoodle) {
+    isDrawingDoodle = false;
+    currentStrokeId = null;
+  }
+};
+
+const handleGraffitiPointerLeave = () => {
+  handleGraffitiPointerUp();
+};
+
+const handleRemoteLaser = (fromId, payload) => {
+  if (!payload.active) {
+    if (remoteLasers[fromId]) {
+      remoteLasers[fromId].active = false;
+      setTimeout(() => { delete remoteLasers[fromId]; }, 350);
+    }
+  } else {
+    remoteLasers[fromId] = {
+      id: fromId,
+      x: payload.x,
+      y: payload.y,
+      color: payload.color || '#ff0055',
+      name: payload.name || 'Participant',
+      active: true,
+      lastSeen: Date.now()
+    };
+  }
+};
+
+const handleRemoteStroke = (payload) => {
+  if (payload.type === 'start') {
+    doodleStrokes.push({
+      id: payload.strokeId,
+      color: payload.color || '#00f5d4',
+      points: [payload.point],
+      createdAt: Date.now()
+    });
+  } else if (payload.type === 'chunk') {
+    const found = doodleStrokes.find(s => s.id === payload.strokeId);
+    if (found) {
+      found.points.push(payload.point);
+    } else {
+      doodleStrokes.push({
+        id: payload.strokeId,
+        color: payload.color || '#00f5d4',
+        points: [payload.point],
+        createdAt: Date.now()
+      });
+    }
+  }
+};
+
+// ── Feature 7: Spin the Wheel & Speaker Roulette Engine ───────────────────
 const showSpeakerRoulette = ref(false);
-const rouletteRolling = ref(false);
-const rouletteWinnerName = ref('');
+const rouletteMode = ref('speakers'); // 'speakers' | 'icebreakers' | 'custom'
+const isWheelSpinning = ref(false);
+const rouletteWinnerResult = ref('');
+const hasLandedWinner = ref(false);
+const customWheelInput = ref('Feature Launch, Bug Bash, Design Sprint, Pizza Party');
+const customWheelItems = ref(['Feature Launch', 'Bug Bash', 'Design Sprint', 'Pizza Party']);
+const rouletteCanvasRef = ref(null);
+
+let wheelCurrentAngle = 0; // in radians
+let wheelAnimFrame = null;
+let lastTickSector = -1;
+
+const icebreakerPrompts = [
+  '📸 Show recent photo',
+  '🍕 Pineapple on pizza?',
+  '🎵 Song on repeat now',
+  '🧢 Rate your outfit (1-10)',
+  '💀 Biggest fail this week',
+  '☕ Coffee or energy drink?',
+  '👑 Room shoutout',
+  '🙈 Most unhinged open tab'
+];
+
+const wheelColors = [
+  '#ec4899', '#8b5cf6', '#3b82f6', '#10b981', 
+  '#f59e0b', '#06b6d4', '#f97316', '#6366f1'
+];
+
+const currentWheelItems = computed(() => {
+  if (rouletteMode.value === 'speakers') {
+    const list = [
+      props.currentUser?.first_name || props.currentUser?.username || 'You',
+      ...remoteParticipants.value.map(p => p.first_name || p.username || `User ${p.id}`)
+    ];
+    if (list.length === 1) list.push('Guest 1', 'Guest 2');
+    return list;
+  } else if (rouletteMode.value === 'icebreakers') {
+    return icebreakerPrompts;
+  } else {
+    return customWheelItems.value.length >= 2 ? customWheelItems.value : ['Option A', 'Option B'];
+  }
+});
+
+const openRouletteModal = () => {
+  showSpeakerRoulette.value = true;
+  nextTick(() => {
+    drawRouletteWheel(wheelCurrentAngle);
+  });
+};
+
+const setRouletteMode = (mode) => {
+  if (isWheelSpinning.value) return;
+  rouletteMode.value = mode;
+  rouletteWinnerResult.value = '';
+  hasLandedWinner.value = false;
+  nextTick(() => {
+    drawRouletteWheel(wheelCurrentAngle);
+  });
+};
+
+const updateCustomWheel = () => {
+  if (!customWheelInput.value.trim()) return;
+  const items = customWheelInput.value.split(',').map(s => s.trim()).filter(Boolean);
+  if (items.length >= 2) {
+    customWheelItems.value = items;
+    nextTick(() => drawRouletteWheel(wheelCurrentAngle));
+  }
+};
+
+const playSynthesizedTick = () => {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    const ctx = new AudioContextClass();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(800 + Math.random() * 200, ctx.currentTime);
+    gain.gain.setValueAtTime(0.04, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.045);
+    setTimeout(() => { try { ctx.close(); } catch(_) {} }, 100);
+  } catch (_) {}
+};
+
+const drawRouletteWheel = (angle) => {
+  const canvas = rouletteCanvasRef.value;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = cx - 12;
+
+  ctx.clearRect(0, 0, width, height);
+
+  const items = currentWheelItems.value;
+  const numSlices = items.length;
+  const sliceAngle = (2 * Math.PI) / numSlices;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+
+  for (let i = 0; i < numSlices; i++) {
+    const startA = i * sliceAngle;
+    const endA = startA + sliceAngle;
+
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, startA, endA);
+    ctx.closePath();
+
+    ctx.fillStyle = wheelColors[i % wheelColors.length];
+    ctx.fill();
+
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#0d1117';
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(startA + sliceAngle / 2);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 4;
+
+    const rawText = items[i];
+    const text = rawText.length > 14 ? rawText.substring(0, 13) + '…' : rawText;
+    ctx.fillText(text, radius - 16, 4);
+    ctx.restore();
+  }
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#30363d';
+  ctx.stroke();
+
+  ctx.restore();
+};
+
+const spinTheWheel = (targetIndexOverride = null, durationOverride = null) => {
+  if (isWheelSpinning.value) return;
+  const items = currentWheelItems.value;
+  if (items.length < 2) return;
+
+  isWheelSpinning.value = true;
+  rouletteWinnerResult.value = '';
+  hasLandedWinner.value = false;
+
+  const numSlices = items.length;
+  const sliceAngle = (2 * Math.PI) / numSlices;
+
+  const targetIndex = targetIndexOverride !== null 
+    ? targetIndexOverride 
+    : Math.floor(Math.random() * numSlices);
+
+  const fullSpins = 5 + Math.floor(Math.random() * 2);
+  const targetSectorCenter = (targetIndex + 0.5) * sliceAngle;
+  const desiredNormalizedAngle = (3 * Math.PI / 2 - targetSectorCenter) % (2 * Math.PI);
+  const startAngle = wheelCurrentAngle % (2 * Math.PI);
+  let delta = desiredNormalizedAngle - startAngle;
+  while (delta < 0) delta += 2 * Math.PI;
+  const totalAngleDelta = fullSpins * 2 * Math.PI + delta;
+
+  const startTime = performance.now();
+  const spinDuration = durationOverride || 4200;
+
+  if (targetIndexOverride === null) {
+    meshSend('all', 'wheel_spin', {
+      mode: rouletteMode.value,
+      targetIndex: targetIndex,
+      winnerText: items[targetIndex],
+      duration: spinDuration,
+      spunBy: props.currentUser?.username || 'Attendee'
+    });
+  }
+
+  const animate = (now) => {
+    const elapsed = now - startTime;
+    const progress = Math.min(elapsed / spinDuration, 1);
+    const easeOut = 1 - Math.pow(1 - progress, 3);
+    const currentAngle = startAngle + totalAngleDelta * easeOut;
+    wheelCurrentAngle = currentAngle;
+
+    const currentSector = Math.floor((currentAngle / sliceAngle)) % numSlices;
+    if (currentSector !== lastTickSector) {
+      lastTickSector = currentSector;
+      playSynthesizedTick();
+    }
+
+    drawRouletteWheel(currentAngle);
+
+    if (progress < 1) {
+      wheelAnimFrame = requestAnimationFrame(animate);
+    } else {
+      isWheelSpinning.value = false;
+      hasLandedWinner.value = true;
+      rouletteWinnerResult.value = items[targetIndex];
+      playSynthesizedSound('victory', 0.5);
+      triggerConfettiParticles();
+    }
+  };
+
+  wheelAnimFrame = requestAnimationFrame(animate);
+};
+
+const handleRemoteWheelSpin = (payload) => {
+  if (!payload) return;
+  showSpeakerRoulette.value = true;
+  if (payload.mode && ['speakers', 'icebreakers', 'custom'].includes(payload.mode)) {
+    rouletteMode.value = payload.mode;
+  }
+  nextTick(() => {
+    drawRouletteWheel(wheelCurrentAngle);
+    spinTheWheel(payload.targetIndex, payload.duration || 4200);
+  });
+};
 
 const pickRandomSpeaker = () => {
-  showSpeakerRoulette.value = true;
-  rouletteRolling.value = true;
-
-  const pool = [
-    props.currentUser?.first_name || props.currentUser?.username || 'You',
-    ...remoteParticipants.value.map(p => p.first_name || p.username || `User ${p.id}`)
-  ];
-  if (pool.length === 0) pool.push('You');
-
-  let rollCount = 0;
-  const maxRolls = 14;
-  const rollInterval = setInterval(() => {
-    rouletteWinnerName.value = pool[rollCount % pool.length];
-    playSynthesizedSound('crickets', 0.05);
-    rollCount++;
-    if (rollCount >= maxRolls) {
-      clearInterval(rollInterval);
-      const chosen = pool[Math.floor(Math.random() * pool.length)];
-      rouletteWinnerName.value = chosen;
-      rouletteRolling.value = false;
-      playSynthesizedSound('ding', 0.5);
-      meshSend('all', 'random_speaker', { name: chosen });
-    }
-  }, 100);
+  openRouletteModal();
+  setRouletteMode('speakers');
+  setTimeout(() => spinTheWheel(), 350);
 };
 
 const handleRemoteSpeakerPick = (payload) => {
-  showSpeakerRoulette.value = true;
-  rouletteWinnerName.value = payload.name;
-  rouletteRolling.value = false;
-  playSynthesizedSound('ding', 0.4);
-};
-
-// ── "Clip That! ✂️" Quick 30-sec Highlight ────────────────────────────────
-const saveClip = () => {
-  try {
-    if (!recPending.length) {
-      showNetToast('Clip capturing: gathering recording data...');
-      return;
-    }
-    const clipParts = recPending.slice(-30);
-    const clipBlob = new Blob(clipParts, { type: 'video/webm' });
-    const url = URL.createObjectURL(clipBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `nexrooms_clip_${props.space?.id || 'room'}_${Date.now()}.webm`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    playSynthesizedSound('applause', 0.35);
-    showNetToast('✂️ 30-Second Clip Downloaded!');
-  } catch (err) {
-    console.error('Clip saving failed:', err);
-    showNetToast('Failed to generate clip');
+  if (payload && payload.name) {
+    showSpeakerRoulette.value = true;
+    rouletteWinnerResult.value = payload.name;
+    hasLandedWinner.value = true;
+    playSynthesizedSound('victory', 0.4);
   }
 };
 
-// ── Live Collaborative Notes ──────────────────────────────────────────────
+const triggerConfettiParticles = () => {
+  const canvas = rouletteCanvasRef.value;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+
+  const confetti = Array.from({ length: 45 }, () => ({
+    x: cx,
+    y: cy,
+    vx: (Math.random() - 0.5) * 14,
+    vy: (Math.random() - 0.5) * 14 - 3,
+    color: wheelColors[Math.floor(Math.random() * wheelColors.length)],
+    size: Math.random() * 6 + 4,
+    alpha: 1
+  }));
+
+  let frameCount = 0;
+  const runConfetti = () => {
+    drawRouletteWheel(wheelCurrentAngle);
+    confetti.forEach(c => {
+      c.x += c.vx;
+      c.y += c.vy;
+      c.vy += 0.35;
+      c.alpha -= 0.022;
+      if (c.alpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, c.alpha);
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x, c.y, c.size, c.size);
+        ctx.restore();
+      }
+    });
+    frameCount++;
+    if (frameCount < 50) {
+      requestAnimationFrame(runConfetti);
+    } else {
+      drawRouletteWheel(wheelCurrentAngle);
+    }
+  };
+  requestAnimationFrame(runConfetti);
+};
+
+const applyPollPreset = (type) => {
+  if (type === 'yes_no') {
+    pollQuestion.value = 'Quick vote: Do you agree with this approach?';
+    pollOptions.value = ['👍 Yes, sounds great!', '👎 No, let’s rethink'];
+  } else if (type === 'ship_fix') {
+    pollQuestion.value = 'Ready check: Ship to production or polish further?';
+    pollOptions.value = ['🚀 Ship it now!', '🛠️ Needs polish & tests'];
+  } else if (type === 'hot_cold') {
+    pollQuestion.value = 'Vibe check on this idea:';
+    pollOptions.value = ['🔥 Absolute fire', '❄️ Not feeling it'];
+  } else if (type === 'abc') {
+    pollQuestion.value = 'Which option works best for everyone?';
+    pollOptions.value = ['Option A', 'Option B', 'Option C'];
+  }
+};
+
+// ── "Clip That! ✂️" Viral Highlight Engine ────────────────────────────────
+const showClipModal = ref(false);
+const isClippingInProgress = ref(false);
+const clipCountdown = ref(15);
+const clipTotalSeconds = ref(15);
+const capturedClipBlob = ref(null);
+const capturedClipUrl = ref('');
+const clipCaption = ref('');
+const isPostingClip = ref(false);
+
+let liveClipRecorder = null;
+let liveClipChunks = [];
+let liveClipTimer = null;
+
+const openClipModal = () => {
+  showClipModal.value = true;
+  if (!capturedClipUrl.value) {
+    clipCaption.value = `Viral moment from "${props.space?.title || 'NexRooms'}" ✂️🔥 #NexRooms`;
+  }
+};
+
+const getActiveRecordingStream = () => {
+  if (localScreenStream.value) return localScreenStream.value;
+  for (const p of remoteParticipants.value) {
+    if (isRemoteScreenActive(p.id) && remoteScreenStreams[p.id]) {
+      return remoteScreenStreams[p.id];
+    }
+  }
+  if (compCanvas) {
+    try {
+      const vStream = compCanvas.captureStream(25);
+      if (compDest && compDest.stream) {
+        compDest.stream.getAudioTracks().forEach(t => vStream.addTrack(t));
+      }
+      return vStream;
+    } catch (_) {}
+  }
+  if (localStream.value) return localStream.value;
+  return null;
+};
+
+const startLiveClipRecording = (seconds = 15) => {
+  const stream = getActiveRecordingStream();
+  if (!stream) {
+    showNetToast('⚠️ No active video/audio stream available to clip');
+    return;
+  }
+
+  try {
+    liveClipChunks = [];
+    clipTotalSeconds.value = seconds;
+    clipCountdown.value = seconds;
+    isClippingInProgress.value = true;
+
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+      ? 'video/webm;codecs=vp9,opus'
+      : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+      ? 'video/webm;codecs=vp8,opus'
+      : 'video/webm';
+
+    liveClipRecorder = new MediaRecorder(stream, { mimeType: mime });
+    liveClipRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) liveClipChunks.push(e.data);
+    };
+
+    liveClipRecorder.onstop = () => {
+      if (liveClipChunks.length > 0) {
+        capturedClipBlob.value = new Blob(liveClipChunks, { type: 'video/webm' });
+        capturedClipUrl.value = URL.createObjectURL(capturedClipBlob.value);
+        playSynthesizedSound('applause', 0.4);
+        showNetToast('✂️ Clip captured! Ready to preview & share.');
+      }
+      isClippingInProgress.value = false;
+    };
+
+    liveClipRecorder.start(100);
+
+    liveClipTimer = setInterval(() => {
+      clipCountdown.value--;
+      if (clipCountdown.value <= 0) {
+        finishClipRecording();
+      }
+    }, 1000);
+  } catch (err) {
+    console.error('Failed to start live clip:', err);
+    showNetToast('Could not start clip recording');
+    isClippingInProgress.value = false;
+  }
+};
+
+const finishClipRecording = () => {
+  if (liveClipTimer) {
+    clearInterval(liveClipTimer);
+    liveClipTimer = null;
+  }
+  if (liveClipRecorder && liveClipRecorder.state !== 'inactive') {
+    try { liveClipRecorder.stop(); } catch (_) {}
+  }
+};
+
+const downloadCapturedClip = () => {
+  if (!capturedClipUrl.value) return;
+  const a = document.createElement('a');
+  a.href = capturedClipUrl.value;
+  a.download = `clip_${props.space?.id || 'room'}_${Date.now()}.webm`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  showNetToast('📥 Clip downloaded to your device!');
+};
+
+const postClipToFeed = async () => {
+  if (!capturedClipBlob.value || !props.currentUser) return;
+  try {
+    isPostingClip.value = true;
+    const fd = new FormData();
+    fd.append('user_id', props.currentUser.id);
+    fd.append('content', clipCaption.value || `Meeting highlight from ${props.space?.title || 'NexRooms'} ✂️`);
+    fd.append('is_anonymous', '0');
+    
+    const clipFile = new File([capturedClipBlob.value], `highlight_${Date.now()}.webm`, { type: 'video/webm' });
+    fd.append('media_files', clipFile);
+
+    const res = await axios.post(`${API_URL}/api/posts`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+
+    if (res.data?.success) {
+      showNetToast('🚀 Clip posted to your NexFi Timeline!');
+      playSynthesizedSound('victory', 0.5);
+      showClipModal.value = false;
+    } else {
+      showNetToast('Clip shared successfully');
+      showClipModal.value = false;
+    }
+  } catch (err) {
+    console.warn('Post clip error:', err);
+    showNetToast('📥 Clip saved! (Timeline upload failed)');
+  } finally {
+    isPostingClip.value = false;
+  }
+};
+
+const resetClipState = () => {
+  if (liveClipTimer) clearInterval(liveClipTimer);
+  if (liveClipRecorder && liveClipRecorder.state !== 'inactive') {
+    try { liveClipRecorder.stop(); } catch (_) {}
+  }
+  capturedClipBlob.value = null;
+  if (capturedClipUrl.value) {
+    try { URL.revokeObjectURL(capturedClipUrl.value); } catch(_) {}
+    capturedClipUrl.value = '';
+  }
+  isClippingInProgress.value = false;
+  clipCountdown.value = 15;
+};
+
+const saveClip = () => {
+  openClipModal();
+};
+
+// ── Live Collaborative Notes & AI TL;DR ────────────────────────────────────
 const meetingNotes = ref('');
 const notesSynced = ref(false);
 const copyStatus = ref('');
+const isGeneratingTldr = ref(false);
+const hasGeneratedTldr = ref(false);
+const latestTldrText = ref('');
 let notesTimer = null;
+
+const generateAiTldr = async () => {
+  try {
+    isGeneratingTldr.value = true;
+    const participantsList = [
+      props.currentUser?.username || 'You',
+      ...remoteParticipants.value.map(p => p.username || p.first_name || `User ${p.id}`)
+    ];
+    
+    const res = await axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/ai-summary`, {
+      notes: meetingNotes.value,
+      chat_messages: chatMessages.value,
+      title: props.space?.title || 'NexRooms Meeting',
+      participants: participantsList
+    });
+
+    if (res.data?.success && res.data?.summary) {
+      latestTldrText.value = res.data.summary;
+      hasGeneratedTldr.value = true;
+      
+      const divider = meetingNotes.value.trim() ? '\n\n---\n' : '';
+      meetingNotes.value = meetingNotes.value + divider + res.data.summary;
+      onNotesInput();
+      showNetToast('✨ AI TL;DR generated and synced with notes!');
+      playSynthesizedSound('victory', 0.35);
+    } else {
+      showNetToast(res.data?.message || 'Could not generate AI summary');
+    }
+  } catch (err) {
+    console.warn('AI summary error:', err);
+    showNetToast(err?.response?.data?.message || 'Failed to generate AI TL;DR');
+  } finally {
+    isGeneratingTldr.value = false;
+  }
+};
+
+const postTldrToChat = () => {
+  if (!latestTldrText.value) return;
+  const msgText = `🤖 AI TL;DR Summary:\n${latestTldrText.value}`;
+  sendChatMessage(msgText);
+  showNetToast('📢 AI TL;DR posted to In-call Chat');
+};
 
 const onNotesInput = () => {
   if (notesTimer) clearTimeout(notesTimer);
@@ -3172,6 +5399,91 @@ const clearNotes = () => {
   if (confirm('Clear all shared notes for this room?')) {
     meetingNotes.value = '';
     meshSend('all', 'notes_update', { text: '' });
+  }
+};
+
+// ── Feature 6: "Catch Me Up" for Late Joiners ─────────────────────────────
+const showCatchUpModal = ref(false);
+const showLateJoinPrompt = ref(false);
+const isFetchingCatchUp = ref(false);
+const catchUpContent = ref('');
+const catchUpPromptDismissed = ref(false);
+let lateJoinTimer = null;
+let lastCatchUpFetchTime = 0;
+
+const renderCatchUpMarkdown = (text) => {
+  if (!text) return '';
+  let html = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  html = html.replace(/^### (.*$)/gim, '<h5 class="catchup-h3">$1</h5>');
+  html = html.replace(/^## (.*$)/gim, '<h4 class="catchup-h2">$1</h4>');
+  html = html.replace(/^\> (.*$)/gim, '<div class="catchup-quote">$1</div>');
+  html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/^- \[ \] (.*$)/gim, '<div class="catchup-todo"><span class="todo-box">☐</span> $1</div>');
+  html = html.replace(/^- \[x\] (.*$)/gim, '<div class="catchup-todo done"><span class="todo-box">☑</span> $1</div>');
+  html = html.replace(/^[•\-\*] (.*$)/gim, '<div class="catchup-bullet"><span class="bullet-dot">•</span> $1</div>');
+  html = html.replace(/\n\n/g, '<div class="catchup-gap"></div>');
+  return html;
+};
+
+const checkLateJoiner = () => {
+  if (isHost.value) return;
+  setTimeout(() => {
+    if (!props.isOpen || !roomActive.value || catchUpPromptDismissed.value) return;
+    const isOngoing = (chatMessages.value.length >= 2) || (meetingNotes.value.length > 25) || (remoteParticipants.value.length >= 1) || (startTime.value && (Date.now() - startTime.value) > 90000);
+    if (isOngoing) {
+      showLateJoinPrompt.value = true;
+      if (lateJoinTimer) clearTimeout(lateJoinTimer);
+      lateJoinTimer = setTimeout(() => {
+        showLateJoinPrompt.value = false;
+      }, 16000);
+    }
+  }, 2500);
+};
+
+const dismissLateJoinPrompt = () => {
+  showLateJoinPrompt.value = false;
+  catchUpPromptDismissed.value = true;
+  if (lateJoinTimer) clearTimeout(lateJoinTimer);
+};
+
+const openCatchUpModal = async () => {
+  showCatchUpModal.value = true;
+  dismissLateJoinPrompt();
+  await fetchCatchUpSummary();
+};
+
+const fetchCatchUpSummary = async () => {
+  if (!props.space?.id) return;
+  if (catchUpContent.value && (Date.now() - lastCatchUpFetchTime < 30000)) {
+    return;
+  }
+  isFetchingCatchUp.value = true;
+  try {
+    const participantsList = [
+      props.currentUser?.username || 'You',
+      ...remoteParticipants.value.map(p => p.username || p.first_name || `User ${p.id}`)
+    ];
+    const res = await axios.post(`${API_URL}/api/audio-spaces/${props.space.id}/ai-summary`, {
+      notes: meetingNotes.value,
+      chat_messages: chatMessages.value,
+      title: props.space?.title || 'NexRooms Meeting',
+      participants: participantsList,
+      mode: 'catch_up'
+    });
+    if (res.data?.success && res.data?.summary) {
+      catchUpContent.value = res.data.summary;
+      lastCatchUpFetchTime = Date.now();
+    } else {
+      catchUpContent.value = `### ⚡ What You Missed • ${props.space?.title || 'NexRooms'}\n> Welcome to the call! You're all caught up with the conversation so far.\n\n### 👥 Active Room\n- 🎧 Current participants: ${participantsList.slice(0, 4).join(', ')}\n- 💬 Jump in whenever you're ready!`;
+    }
+  } catch (err) {
+    console.warn('Catch-Up briefing error:', err);
+    catchUpContent.value = `### ⚡ What You Missed • ${props.space?.title || 'NexRooms'}\n> Welcome to the room! You're all caught up with the conversation so far.\n\n### 👥 Active Room\n- 🎧 Current participants: ${props.currentUser?.username || 'You'}\n- 💬 Feel free to unmute or join the chat!`;
+  } finally {
+    isFetchingCatchUp.value = false;
   }
 };
 
@@ -3279,6 +5591,7 @@ const enterRoom = async () => {
     }
   }, 3000);
   pokeControls();
+  checkLateJoiner();
   } finally {
     enteringRoom = false;
   }
@@ -3286,6 +5599,11 @@ const enterRoom = async () => {
 
 const exitRoom = () => {
   clearControlsIdle();
+  showLateJoinPrompt.value = false;
+  showCatchUpModal.value = false;
+  catchUpPromptDismissed.value = false;
+  catchUpContent.value = '';
+  if (lateJoinTimer) clearTimeout(lateJoinTimer);
   if (stage.value === 'prejoin' && props.space?.id && props.currentUser?.id) {
     try {
       socketService.emit('space:lobby_leave', {
@@ -4239,6 +6557,10 @@ const stopTracks = () => {
 };
 
 onUnmounted(() => {
+  if (graffitiRaf) {
+    cancelAnimationFrame(graffitiRaf);
+    graffitiRaf = null;
+  }
   exitRoom();
   window.removeEventListener('space:ended', handleSpaceEnded);
   window.removeEventListener('space:participant_joined', handleParticipantJoined);
@@ -4914,6 +7236,303 @@ const confirmEnd = () => {
   color: #fff;
 }
 
+
+/* ── Gen Z Feature #1: Danmaku, Stream Chat Stack & Emoji Burst Styles ── */
+.danmaku-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 45;
+}
+.danmaku-bullet {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(13, 17, 23, 0.84);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 24px;
+  padding: 6px 14px 6px 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  will-change: transform;
+  animation: danmakuSlide var(--danmaku-dur, 7s) linear forwards;
+}
+.danmaku-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #388bfd;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.danmaku-name {
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+}
+.danmaku-text {
+  color: #f0f6fc;
+}
+
+@keyframes danmakuSlide {
+  0% { transform: translate3d(100vw, 0, 0); }
+  100% { transform: translate3d(-120%, 0, 0); }
+}
+
+/* TikTok Live Style Stream Chat Stack */
+.stream-chat-stack {
+  position: absolute;
+  bottom: 96px;
+  left: 16px;
+  width: min(340px, calc(100% - 32px));
+  max-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+}
+.stream-chat-card {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(13, 17, 23, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 6px 12px;
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  animation: streamChatIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards, streamChatFadeOut 0.5s ease 4.2s forwards;
+}
+.stream-chat-sender {
+  font-weight: 700;
+  font-size: 12px;
+  color: #58a6ff;
+  white-space: nowrap;
+}
+.stream-chat-card.is-me .stream-chat-sender {
+  color: #34d399;
+}
+.stream-chat-msg {
+  color: #f0f6fc;
+  word-break: break-word;
+}
+
+@keyframes streamChatIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes streamChatFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; transform: translateY(-8px); }
+}
+
+/* TikTok Style Floating Emoji Burst Container */
+.emoji-burst-container {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 48;
+}
+.emoji-burst-particle {
+  position: absolute;
+  bottom: 84px;
+  font-size: 36px;
+  line-height: 1;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: emojiFloatUp var(--burst-dur, 2.6s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+@keyframes emojiFloatUp {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    transform: translate3d(calc(var(--drift) * 0.2), -40px, 0) scale(1.35) rotate(var(--rot));
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--drift), -460px, 0) scale(1.1) rotate(calc(var(--rot) * 1.5));
+    opacity: 0;
+  }
+}
+
+/* Gen Z Vibe Dock */
+.genz-vibe-dock {
+  position: absolute;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(18, 24, 38, 0.94);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 139, 253, 0.45);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  padding: 14px 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(500px, calc(100vw - 24px));
+}
+.vibe-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.vibe-dock-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e6edf3;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vibe-dock-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.danmaku-toggle-btn {
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #8b949e;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.danmaku-toggle-btn.active {
+  background: rgba(56, 139, 253, 0.2);
+  border-color: #388bfd;
+  color: #58a6ff;
+}
+.vibe-dock-close {
+  background: none;
+  border: none;
+  color: #8b949e;
+  font-size: 16px;
+  cursor: pointer;
+}
+.vibe-dock-close:hover {
+  color: #fff;
+}
+
+/* Slang Pills Row */
+.slang-pills-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.slang-pills-row::-webkit-scrollbar { display: none; }
+.slang-pill-btn {
+  background: #21283b;
+  border: 1px solid #303e5a;
+  color: #e6edf3;
+  border-radius: 14px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.slang-pill-btn:hover {
+  background: #388bfd;
+  border-color: #58a6ff;
+  color: #fff;
+  transform: translateY(-2px) scale(1.05);
+}
+.slang-pill-btn:active {
+  transform: scale(0.95);
+}
+
+/* Burst Emojis Row */
+.burst-emojis-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.burst-emoji-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  font-size: 24px;
+  flex: 1;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.burst-emoji-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: scale(1.2) translateY(-3px);
+}
+.burst-emoji-btn:active {
+  transform: scale(0.85);
+}
+
+/* Floating Spammer Button */
+.floating-heart-spammer {
+  position: absolute;
+  bottom: 88px;
+  right: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff5e62, #ff9966);
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 8px 24px rgba(255, 94, 98, 0.5), inset 0 2px 4px rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  cursor: pointer;
+  z-index: 52;
+  transition: all 0.12s ease;
+}
+.floating-heart-spammer:hover {
+  transform: scale(1.15) translateY(-2px);
+  box-shadow: 0 12px 30px rgba(255, 94, 98, 0.7);
+}
+.floating-heart-spammer:active {
+  transform: scale(0.88);
+}
+.vibe-btn.active-vibe {
+  background: #f59e0b !important;
+  color: #fff !important;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.55);
+}
+
 .sidebar-panel {
   position: absolute;
   top: 0;
@@ -5484,7 +8103,9 @@ const confirmEnd = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
   transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .avatar-fallback img {
@@ -5664,29 +8285,38 @@ const confirmEnd = () => {
   pointer-events: auto !important;
 }
 
-/* Floating in-call message toast (pops up for 3 seconds) */
+/* Floating in-call message toast (TikTok style: floats upwards as it fades) */
 .floating-chat-toast {
   position: absolute;
   bottom: 84px;
-  left: 24px;
-  max-width: min(380px, calc(100vw - 48px));
-  background: rgba(18, 23, 33, 0.95);
-  border: 1px solid rgba(88, 166, 255, 0.35);
+  left: 20px;
+  max-width: min(380px, calc(100vw - 40px));
+  background: rgba(15, 20, 32, 0.94);
+  border: 1px solid rgba(88, 166, 255, 0.4);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 10px 14px;
   display: flex;
   align-items: center;
   gap: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
   cursor: pointer;
   z-index: 45;
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  animation: tiktokToastDrift 3.5s ease-out forwards;
 }
 .floating-chat-toast:hover {
   border-color: #58a6ff;
-  transform: translateY(-2px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75), 0 0 16px rgba(88, 166, 255, 0.3);
+}
+
+@keyframes tiktokToastDrift {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(-20px);
+  }
 }
 .fct-avatar {
   width: 34px;
@@ -5761,12 +8391,19 @@ const confirmEnd = () => {
   color: #f0f6fc;
   background: rgba(255, 255, 255, 0.1);
 }
-.chat-toast-anim-enter-active, .chat-toast-anim-leave-active {
-  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+.chat-toast-anim-enter-active {
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.chat-toast-anim-enter-from, .chat-toast-anim-leave-to {
+.chat-toast-anim-leave-active {
+  transition: all 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.chat-toast-anim-enter-from {
   opacity: 0;
-  transform: translateY(12px) scale(0.96);
+  transform: translateY(24px) scale(0.92);
+}
+.chat-toast-anim-leave-to {
+  opacity: 0;
+  transform: translateY(-70px) scale(0.94);
 }
 
 .meeting-controls {
@@ -6162,6 +8799,303 @@ const confirmEnd = () => {
   color: #fff;
 }
 
+
+/* ── Gen Z Feature #1: Danmaku, Stream Chat Stack & Emoji Burst Styles ── */
+.danmaku-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 45;
+}
+.danmaku-bullet {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(13, 17, 23, 0.84);
+  backdrop-filter: blur(14px);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 24px;
+  padding: 6px 14px 6px 8px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  will-change: transform;
+  animation: danmakuSlide var(--danmaku-dur, 7s) linear forwards;
+}
+.danmaku-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #388bfd;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.danmaku-name {
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+}
+.danmaku-text {
+  color: #f0f6fc;
+}
+
+@keyframes danmakuSlide {
+  0% { transform: translate3d(100vw, 0, 0); }
+  100% { transform: translate3d(-120%, 0, 0); }
+}
+
+/* TikTok Live Style Stream Chat Stack */
+.stream-chat-stack {
+  position: absolute;
+  bottom: 96px;
+  left: 16px;
+  width: min(340px, calc(100% - 32px));
+  max-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+}
+.stream-chat-card {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  background: rgba(13, 17, 23, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 6px 12px;
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  animation: streamChatIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards, streamChatFadeOut 0.5s ease 4.2s forwards;
+}
+.stream-chat-sender {
+  font-weight: 700;
+  font-size: 12px;
+  color: #58a6ff;
+  white-space: nowrap;
+}
+.stream-chat-card.is-me .stream-chat-sender {
+  color: #34d399;
+}
+.stream-chat-msg {
+  color: #f0f6fc;
+  word-break: break-word;
+}
+
+@keyframes streamChatIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes streamChatFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; transform: translateY(-8px); }
+}
+
+/* TikTok Style Floating Emoji Burst Container */
+.emoji-burst-container {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 48;
+}
+.emoji-burst-particle {
+  position: absolute;
+  bottom: 84px;
+  font-size: 36px;
+  line-height: 1;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: emojiFloatUp var(--burst-dur, 2.6s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+@keyframes emojiFloatUp {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    transform: translate3d(calc(var(--drift) * 0.2), -40px, 0) scale(1.35) rotate(var(--rot));
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--drift), -460px, 0) scale(1.1) rotate(calc(var(--rot) * 1.5));
+    opacity: 0;
+  }
+}
+
+/* Gen Z Vibe Dock */
+.genz-vibe-dock {
+  position: absolute;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(18, 24, 38, 0.94);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(56, 139, 253, 0.45);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  padding: 14px 16px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(500px, calc(100vw - 24px));
+}
+.vibe-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.vibe-dock-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e6edf3;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vibe-dock-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.danmaku-toggle-btn {
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #8b949e;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.danmaku-toggle-btn.active {
+  background: rgba(56, 139, 253, 0.2);
+  border-color: #388bfd;
+  color: #58a6ff;
+}
+.vibe-dock-close {
+  background: none;
+  border: none;
+  color: #8b949e;
+  font-size: 16px;
+  cursor: pointer;
+}
+.vibe-dock-close:hover {
+  color: #fff;
+}
+
+/* Slang Pills Row */
+.slang-pills-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.slang-pills-row::-webkit-scrollbar { display: none; }
+.slang-pill-btn {
+  background: #21283b;
+  border: 1px solid #303e5a;
+  color: #e6edf3;
+  border-radius: 14px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.slang-pill-btn:hover {
+  background: #388bfd;
+  border-color: #58a6ff;
+  color: #fff;
+  transform: translateY(-2px) scale(1.05);
+}
+.slang-pill-btn:active {
+  transform: scale(0.95);
+}
+
+/* Burst Emojis Row */
+.burst-emojis-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.burst-emoji-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  font-size: 24px;
+  flex: 1;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.burst-emoji-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  transform: scale(1.2) translateY(-3px);
+}
+.burst-emoji-btn:active {
+  transform: scale(0.85);
+}
+
+/* Floating Spammer Button */
+.floating-heart-spammer {
+  position: absolute;
+  bottom: 88px;
+  right: 18px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff5e62, #ff9966);
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 8px 24px rgba(255, 94, 98, 0.5), inset 0 2px 4px rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  cursor: pointer;
+  z-index: 52;
+  transition: all 0.12s ease;
+}
+.floating-heart-spammer:hover {
+  transform: scale(1.15) translateY(-2px);
+  box-shadow: 0 12px 30px rgba(255, 94, 98, 0.7);
+}
+.floating-heart-spammer:active {
+  transform: scale(0.88);
+}
+.vibe-btn.active-vibe {
+  background: #f59e0b !important;
+  color: #fff !important;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.55);
+}
+
 .sidebar-panel {
     position: absolute;
     top: 0;
@@ -6243,7 +9177,7 @@ const confirmEnd = () => {
   .meeting-viewport.grid-3 {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: 1.15fr 0.85fr;
     gap: 8px;
     width: 100%;
     height: 100%;
@@ -6256,6 +9190,8 @@ const confirmEnd = () => {
     max-height: 100%;
     aspect-ratio: auto;
     border-radius: 14px;
+    grid-column: auto;
+    order: 0;
   }
   .meeting-viewport.grid-3 .participant-tile.is-top-presenter {
     grid-column: 1 / -1 !important;
@@ -6593,6 +9529,794 @@ const confirmEnd = () => {
   font-weight: 600;
   box-shadow: 0 10px 30px rgba(0,0,0,0.6);
 }
+
+/* ── Gen Z Feature #2: Live Meme Soundboard Styles ── */
+.soundboard-ctrl-btn {
+  position: relative;
+}
+.ctrl-cooldown-pill {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background: #f59e0b;
+  color: #0d1117;
+  font-size: 9px;
+  font-weight: 800;
+  border-radius: 10px;
+  padding: 1px 4px;
+  line-height: 1;
+}
+
+/* Room Floating Soundbite Toast */
+.room-soundbite-toast {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(18, 24, 38, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 24px;
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.65), 0 0 20px rgba(245, 158, 11, 0.3);
+  z-index: 55;
+  font-size: 13px;
+  color: #f0f6fc;
+  pointer-events: none;
+}
+.rst-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+.rst-text strong {
+  color: #fbbf24;
+}
+.rst-text em {
+  color: #58a6ff;
+  font-style: normal;
+  font-weight: 700;
+}
+.rst-speaker {
+  font-size: 14px;
+  animation: sfxPulse 0.6s infinite alternate;
+}
+@keyframes sfxPulse {
+  from { transform: scale(0.9); }
+  to { transform: scale(1.2); }
+}
+
+.soundbite-toast-anim-enter-active,
+.soundbite-toast-anim-leave-active {
+  transition: all 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.soundbite-toast-anim-enter-from,
+.soundbite-toast-anim-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -16px) scale(0.94);
+}
+
+/* Card Soundbite Pill (Appears over participant's card) */
+.card-soundbite-pill {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.92), rgba(245, 158, 11, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(8px);
+  border-radius: 20px;
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 25;
+  box-shadow: 0 6px 20px rgba(245, 158, 11, 0.55);
+  pointer-events: none;
+}
+.cs-emoji {
+  font-size: 14px;
+  line-height: 1;
+}
+.cs-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+.cs-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.cs-eq span {
+  width: 2.5px;
+  background: #ffffff;
+  border-radius: 1px;
+  animation: eqBounce 0.4s ease-in-out infinite alternate;
+}
+.cs-eq span:nth-child(1) { height: 6px; animation-delay: 0.1s; }
+.cs-eq span:nth-child(2) { height: 11px; animation-delay: 0.25s; }
+.cs-eq span:nth-child(3) { height: 7px; animation-delay: 0.05s; }
+
+@keyframes eqBounce {
+  from { height: 3px; }
+  to { height: 12px; }
+}
+
+.sound-badge-pop-enter-active,
+.sound-badge-pop-leave-active {
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sound-badge-pop-enter-from,
+.sound-badge-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -10px) scale(0.85);
+}
+
+/* Vibe Dock Tabs */
+.vibe-dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  border-radius: 12px;
+}
+.vibe-tab-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+.vibe-tab-btn.active {
+  background: #388bfd;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(56, 139, 253, 0.4);
+}
+.tab-cooldown-badge {
+  background: rgba(245, 158, 11, 0.3);
+  color: #fbbf24;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+
+/* Soundboard Tab Content */
+.soundboard-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.soundboard-cooldown-bar {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #fbbf24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  animation: pulseBar 1.5s infinite;
+}
+@keyframes pulseBar {
+  0% { opacity: 0.9; }
+  50% { opacity: 0.6; }
+  100% { opacity: 0.9; }
+}
+
+/* Meme Sound Buttons Grid */
+.meme-sound-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.meme-sound-grid::-webkit-scrollbar {
+  width: 5px;
+}
+.meme-sound-grid::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+
+.meme-sound-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 9px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  text-align: center;
+}
+.meme-sound-btn:hover:not(:disabled) {
+  background: rgba(56, 139, 253, 0.2);
+  border-color: #388bfd;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 14px rgba(56, 139, 253, 0.25);
+}
+.meme-sound-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.meme-sound-btn.on-cooldown {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+.ms-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+.ms-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f0f6fc;
+  white-space: nowrap;
+}
+.ms-tag {
+  font-size: 9px;
+  color: #8b949e;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* Soundboard Footer Controls */
+.soundboard-footer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sfx-vol-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  color: #8b949e;
+  font-size: 13px;
+}
+.sfx-vol-slider {
+  flex: 1;
+  accent-color: #388bfd;
+  height: 4px;
+  cursor: pointer;
+}
+.sfx-vol-val {
+  font-size: 11px;
+  color: #c9d1d9;
+  font-weight: 600;
+  min-width: 30px;
+}
+.sfx-mute-toggle {
+  background: rgba(56, 139, 253, 0.18);
+  border: 1px solid rgba(56, 139, 253, 0.35);
+  color: #58a6ff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.sfx-mute-toggle.muted {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}
+
+
+/* ── Gen Z Feature #3: Lofi & Study Beats Radio Styles ── */
+.tab-pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  animation: pulseDot 1.4s infinite;
+}
+@keyframes pulseDot {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.8; }
+}
+
+/* Floating Mini Lofi Pill (Top Viewport) */
+.floating-lofi-pill {
+  position: absolute;
+  top: 14px;
+  left: 20px;
+  background: rgba(18, 24, 38, 0.92);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 24px;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 50;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px rgba(16, 185, 129, 0.2);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.floating-lofi-pill:hover {
+  transform: translateY(-2px);
+  border-color: #10b981;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 20px rgba(16, 185, 129, 0.35);
+}
+.flp-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+.flp-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.flp-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f0f6fc;
+}
+.flp-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.flp-eq span {
+  width: 2px;
+  background: #10b981;
+  border-radius: 1px;
+  animation: eqBounce 0.4s ease-in-out infinite alternate;
+}
+.flp-eq span:nth-child(1) { height: 5px; animation-delay: 0.05s; }
+.flp-eq span:nth-child(2) { height: 11px; animation-delay: 0.2s; }
+.flp-eq span:nth-child(3) { height: 7px; animation-delay: 0.12s; }
+
+.flp-vol {
+  font-size: 10px;
+  font-weight: 700;
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.15);
+  padding: 1px 6px;
+  border-radius: 8px;
+}
+.flp-toggle {
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  color: #e6edf3;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.flp-toggle:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.lofi-pill-fade-enter-active,
+.lofi-pill-fade-leave-active {
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lofi-pill-fade-enter-from,
+.lofi-pill-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-12px) scale(0.92);
+}
+
+/* Now Playing Hero Card in Dock */
+.lofi-hero-player {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(56, 139, 253, 0.12));
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: all 0.25s ease;
+  position: relative;
+  overflow: hidden;
+}
+.lofi-hero-player.fx-scratch {
+  animation: capcutScratch 0.5s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  border-color: #a855f7 !important;
+  box-shadow: 0 0 24px rgba(168, 85, 247, 0.45);
+}
+.lofi-hero-player.fx-sweep {
+  animation: capcutSweep 0.55s ease-in-out both;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.5);
+}
+.lofi-hero-player.fx-tapestop {
+  animation: capcutTapeStop 0.5s ease both;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.45);
+}
+.lofi-hero-player.fx-whoosh {
+  animation: capcutWhoosh 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  border-color: #ec4899 !important;
+  box-shadow: 0 0 30px rgba(236, 72, 153, 0.5);
+}
+.lofi-hero-player.fx-crossfade {
+  animation: capcutCrossfade 0.6s ease both;
+}
+
+@keyframes capcutScratch {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(0.94) rotate(-3deg); }
+  50% { transform: scale(0.97) rotate(3deg); }
+  75% { transform: scale(0.96) rotate(-1.5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes capcutSweep {
+  0% { transform: scale(1); filter: brightness(1) blur(0px); }
+  40% { transform: scale(0.95); filter: brightness(0.7) blur(1.5px); }
+  70% { transform: scale(1.03); filter: brightness(1.2) blur(0px); }
+  100% { transform: scale(1); filter: brightness(1) blur(0px); }
+}
+
+@keyframes capcutTapeStop {
+  0% { transform: scale(1) translateX(0); }
+  20% { transform: scale(0.97) translateX(-4px); }
+  40% { transform: scale(0.97) translateX(4px); }
+  60% { transform: scale(0.98) translateX(-2px); }
+  100% { transform: scale(1) translateX(0); }
+}
+
+@keyframes capcutWhoosh {
+  0% { transform: scale(1); opacity: 1; }
+  35% { transform: scale(0.92); opacity: 0.8; }
+  65% { transform: scale(1.06); opacity: 1; filter: brightness(1.25); }
+  100% { transform: scale(1); opacity: 1; filter: brightness(1); }
+}
+
+@keyframes capcutCrossfade {
+  0% { opacity: 0.6; transform: scale(0.98); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* CapCut Sound Transitions Bar */
+.lofi-transitions-bar {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.ltb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.ltb-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #c9d1d9;
+  letter-spacing: 0.3px;
+}
+.ltb-badge {
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 1px 6px;
+  border-radius: 8px;
+}
+.ltb-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.ltb-pills::-webkit-scrollbar {
+  display: none;
+}
+.ltb-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #8b949e;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  flex-shrink: 0;
+}
+.ltb-pill:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f0f6fc;
+}
+.ltb-pill.is-selected {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(56, 189, 248, 0.25));
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.3);
+}
+.ltb-icon {
+  font-size: 13px;
+}
+.lhp-avatar {
+  font-size: 26px;
+  background: rgba(0, 0, 0, 0.3);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.lhp-details {
+  flex: 1;
+  min-width: 0;
+}
+.lhp-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lhp-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f0f6fc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lofi-eq-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.lofi-eq-bars span {
+  width: 2px;
+  background: #10b981;
+  border-radius: 1px;
+  animation: eqBounce 0.4s ease-in-out infinite alternate;
+}
+.lofi-eq-bars span:nth-child(1) { height: 4px; animation-delay: 0.1s; }
+.lofi-eq-bars span:nth-child(2) { height: 11px; animation-delay: 0.25s; }
+.lofi-eq-bars span:nth-child(3) { height: 7px; animation-delay: 0.05s; }
+.lofi-eq-bars span:nth-child(4) { height: 10px; animation-delay: 0.18s; }
+
+.lhp-desc {
+  font-size: 11px;
+  color: #8b949e;
+  margin: 2px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lofi-play-btn {
+  background: #10b981;
+  border: none;
+  color: #0d1117;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+}
+.lofi-play-btn:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.55);
+}
+.lofi-play-btn.is-playing {
+  background: rgba(239, 68, 68, 0.9);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.4);
+}
+
+/* Ambient Stations Grid & Custom Beat Upload */
+.lofi-upload-row {
+  margin-bottom: 8px;
+}
+.lofi-upload-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(56, 139, 253, 0.12);
+  border: 1px dashed rgba(56, 139, 253, 0.45);
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: #58a6ff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.lofi-upload-btn:hover:not(:disabled) {
+  background: rgba(56, 139, 253, 0.22);
+  border-color: #58a6ff;
+  transform: translateY(-1px);
+}
+.lofi-upload-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.lofi-stations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.lofi-station-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+.lofi-station-btn:hover {
+  background: rgba(56, 139, 253, 0.15);
+  border-color: #388bfd;
+  transform: translateY(-1px);
+}
+.lofi-station-btn.is-selected {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+}
+.lofi-station-btn.is-active {
+  border-color: #10b981;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+}
+.ls-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+.ls-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ls-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f0f6fc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ls-sub {
+  font-size: 9px;
+  color: #8b949e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ls-badge {
+  font-size: 8px;
+  font-weight: 800;
+  background: #10b981;
+  color: #0d1117;
+  padding: 1px 5px;
+  border-radius: 6px;
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+.lofi-station-btn.is-custom {
+  border-left: 3px solid #a855f7;
+}
+.ls-delete-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  transition: color 0.15s ease;
+}
+.ls-delete-btn:hover {
+  color: #f85149;
+}
+
+/* Lofi Footer Controls */
+.lofi-footer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lofi-vol-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  color: #8b949e;
+  font-size: 13px;
+}
+.lofi-vol-slider {
+  flex: 1;
+  accent-color: #10b981;
+  height: 4px;
+  cursor: pointer;
+}
+.lofi-vol-val {
+  font-size: 11px;
+  color: #c9d1d9;
+  font-weight: 600;
+  min-width: 32px;
+}
+.lofi-broadcast-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #c9d1d9;
+  cursor: pointer;
+  user-select: none;
+}
+.lofi-broadcast-toggle input {
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
 </style>
 
 <style>
@@ -6630,5 +10354,1214 @@ ion-modal.audio-space-modal::part(content) {
   border-radius: 0 !important;
   margin: 0 !important;
   box-shadow: none !important;
+}
+
+/* ── Screen Graffiti & Ephemeral Laser Pointer Styles ─────────────────────── */
+.graffiti-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+.graffiti-overlay.is-active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.graffiti-canvas {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+.laser-pointer-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 50;
+  transition: transform 0.04s linear;
+}
+.laser-core {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--laser-color, #ff0055);
+  box-shadow: 0 0 14px var(--laser-color, #ff0055), 0 0 28px var(--laser-color, #ff0055), inset 0 0 4px #ffffff;
+}
+.laser-ring {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 2px solid var(--laser-color, #ff0055);
+  animation: laserRipple 1.2s cubic-bezier(0.2, 0.8, 0.4, 1) infinite;
+}
+@keyframes laserRipple {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(2.3); opacity: 0; }
+}
+.laser-nametag {
+  position: absolute;
+  left: 18px;
+  top: -6px;
+  background: rgba(13, 17, 23, 0.9);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--laser-color, #ff0055);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+  pointer-events: none;
+}
+.graffiti-floating-toolbar {
+  position: absolute;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  background: rgba(22, 27, 34, 0.92);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 30px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+}
+.gft-mode-toggle {
+  display: flex;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  padding: 2px;
+  gap: 2px;
+}
+.gft-btn {
+  background: transparent;
+  border: none;
+  border-radius: 18px;
+  padding: 4px 10px;
+  color: #8b949e;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.18s ease;
+}
+.gft-btn.active {
+  background: #58a6ff;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(88, 166, 255, 0.45);
+}
+.gft-icon {
+  font-size: 12px;
+}
+.gft-txt {
+  line-height: 1;
+}
+.gft-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+.gft-color-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.gft-color-dot.active {
+  transform: scale(1.25);
+  border-color: #ffffff;
+}
+.gft-action-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #c9d1d9;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.15s ease;
+}
+.gft-action-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+.gft-action-btn.close:hover {
+  background: rgba(248, 81, 73, 0.35);
+  color: #f85149;
+}
+.ctrl-btn.graffiti-ctrl-btn.active-graffiti {
+  background: #ec4899 !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 16px rgba(236, 72, 153, 0.55);
+}
+.graffiti-toolbar-pop-enter-active,
+.graffiti-toolbar-pop-leave-active {
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.graffiti-toolbar-pop-enter-from,
+.graffiti-toolbar-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 18px) scale(0.92);
+}
+
+/* ── Feature 5: AI TL;DR Notes & "Clip That! ✂️" Styles ──────────────────── */
+.ai-notes-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.ai-tldr-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(56, 189, 248, 0.25));
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: #c084fc;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 2px 10px rgba(168, 85, 247, 0.15);
+}
+.ai-tldr-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.4), rgba(56, 189, 248, 0.4));
+  border-color: #c084fc;
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(168, 85, 247, 0.35);
+}
+.ai-tldr-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ai-tldr-btn.is-loading .ai-sparkle-icon {
+  animation: aiSpin 1s linear infinite;
+}
+@keyframes aiSpin {
+  0% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(180deg) scale(1.2); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.ai-post-chat-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: #34d399;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+.ai-post-chat-btn:hover {
+  background: rgba(16, 185, 129, 0.3);
+  color: #ffffff;
+  border-color: #10b981;
+}
+
+/* Clip Modal */
+.clip-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100005;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.clip-modal-card {
+  width: 100%;
+  max-width: 480px;
+  background: #161b22;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+  animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes modalPop {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.clip-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.cm-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cm-emoji {
+  font-size: 26px;
+}
+.cm-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #f0f6fc;
+}
+.cm-sub {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #8b949e;
+}
+.cm-close-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #c9d1d9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 18px;
+  transition: all 0.15s ease;
+}
+.cm-close-btn:hover {
+  background: rgba(248, 81, 73, 0.25);
+  color: #f85149;
+}
+
+/* Clip Options */
+.clip-options-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0;
+}
+.clip-opt-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 14px 16px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+}
+.clip-opt-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: #58a6ff;
+  transform: translateY(-2px);
+}
+.clip-opt-btn.hero-opt {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.15), rgba(245, 158, 11, 0.15));
+  border-color: rgba(236, 72, 153, 0.4);
+}
+.clip-opt-btn.hero-opt:hover {
+  border-color: #ec4899;
+  box-shadow: 0 4px 20px rgba(236, 72, 153, 0.3);
+}
+.opt-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+.opt-meta {
+  flex: 1;
+  min-width: 0;
+}
+.opt-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.opt-desc {
+  display: block;
+  font-size: 11px;
+  color: #8b949e;
+  margin-top: 2px;
+}
+.opt-badge {
+  font-size: 9px;
+  font-weight: 800;
+  background: #ec4899;
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 8px;
+  letter-spacing: 0.5px;
+}
+
+/* Clipping In Progress Circle & Meter */
+.clip-progress-circle-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 10px;
+}
+.clip-countdown-num {
+  font-size: 52px;
+  font-weight: 900;
+  color: #ec4899;
+  text-shadow: 0 0 24px rgba(236, 72, 153, 0.6);
+  line-height: 1;
+}
+.clip-recording-txt {
+  margin: 10px 0 16px;
+  font-size: 13px;
+  color: #c9d1d9;
+  font-weight: 600;
+}
+.clip-meter-bar {
+  width: 80%;
+  max-width: 280px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 20px;
+}
+.clip-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ec4899, #f59e0b);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+.clip-stop-now-btn {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #f87171;
+  padding: 8px 18px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.clip-stop-now-btn:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+/* Clip Preview & Share Box */
+.clip-preview-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.clip-preview-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 14px;
+  background: #000;
+  object-fit: contain;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.clip-caption-box {
+  width: 100%;
+}
+.clip-caption-input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: #ffffff;
+  font-size: 13px;
+  outline: none;
+}
+.clip-caption-input:focus {
+  border-color: #58a6ff;
+  box-shadow: 0 0 10px rgba(88, 166, 255, 0.3);
+}
+.clip-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clip-actions-row .clip-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.clip-actions-row .clip-btn.download {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f0f6fc;
+}
+.clip-actions-row .clip-btn.download:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.clip-actions-row .clip-btn.share-feed {
+  background: linear-gradient(135deg, #10b981, #06b6d4);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.4);
+}
+.clip-actions-row .clip-btn.share-feed:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.6);
+}
+.clip-actions-row .clip-btn.reclip {
+  flex: 0 0 auto;
+  background: transparent;
+  color: #8b949e;
+}
+.clip-actions-row .clip-btn.reclip:hover {
+  color: #f0f6fc;
+}
+
+/* ── Feature 6: Catch Me Up Styles ─────────────────────────────────────── */
+.catchup-header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  border-radius: 9999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+.catchup-header-chip:hover {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: #38bdf8;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.3);
+}
+.catchup-chip-bolt {
+  font-size: 11px;
+  filter: drop-shadow(0 0 4px #38bdf8);
+}
+.catchup-chip-text {
+  letter-spacing: 0.3px;
+}
+
+/* Floating Late Joiner Banner */
+.late-join-banner {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10002;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(22, 27, 34, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 16px rgba(56, 189, 248, 0.2);
+  border-radius: 14px;
+  padding: 8px 14px;
+  max-width: 90vw;
+  animation: catchUpBannerPulse 3s infinite ease-in-out;
+}
+@keyframes catchUpBannerPulse {
+  0%, 100% { border-color: rgba(56, 189, 248, 0.35); }
+  50% { border-color: rgba(56, 189, 248, 0.7); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 22px rgba(56, 189, 248, 0.35); }
+}
+.late-join-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.late-join-icon {
+  font-size: 18px;
+  filter: drop-shadow(0 0 6px #38bdf8);
+}
+.late-join-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.late-join-text strong {
+  color: #f0f6fc;
+  font-size: 13px;
+  font-weight: 700;
+}
+.late-join-text span {
+  color: #8b949e;
+  font-size: 11px;
+}
+.late-join-pill-btn {
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #ffffff;
+  border: none;
+  border-radius: 20px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(56, 189, 248, 0.35);
+  transition: all 0.2s ease;
+}
+.late-join-pill-btn:hover {
+  transform: scale(1.04);
+  box-shadow: 0 3px 12px rgba(56, 189, 248, 0.5);
+}
+.late-join-dismiss-btn {
+  background: transparent;
+  border: none;
+  color: #6e7681;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+.late-join-dismiss-btn:hover {
+  color: #f0f6fc;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Catchup Slide Transition */
+.catchup-slide-enter-active,
+.catchup-slide-leave-active {
+  transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.catchup-slide-enter-from,
+.catchup-slide-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -15px);
+}
+
+/* Catch Me Up Modal */
+.catchup-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100005;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.catchup-modal-card {
+  width: 100%;
+  max-width: 520px;
+  background: #161b22;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 24px rgba(56, 189, 248, 0.15);
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+  animation: modalPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.catchup-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid #21262d;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.06) 0%, transparent 100%);
+}
+.catchup-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.catchup-emoji {
+  font-size: 26px;
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.5));
+}
+.catchup-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #f0f6fc;
+}
+.catchup-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #8b949e;
+}
+.catchup-close-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  font-size: 22px;
+  cursor: pointer;
+  padding: 4px;
+  line-height: 1;
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+.catchup-close-btn:hover {
+  color: #f0f6fc;
+  background: rgba(255, 255, 255, 0.08);
+}
+.catchup-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.catchup-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 40px 16px;
+  text-align: center;
+}
+.catchup-spinner {
+  width: 38px;
+  height: 38px;
+  border: 3px solid rgba(56, 189, 248, 0.2);
+  border-top-color: #38bdf8;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.catchup-loading-text strong {
+  display: block;
+  color: #f0f6fc;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.catchup-loading-text span {
+  color: #8b949e;
+  font-size: 12px;
+}
+.catchup-status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #21262d;
+}
+.catchup-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #8b949e;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 3px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.catchup-pill.ai-pill {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+.catchup-rendered-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #e6edf3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.catchup-rendered-body h4.catchup-h2,
+.catchup-rendered-body h5.catchup-h3 {
+  margin: 12px 0 4px;
+  color: #58a6ff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.catchup-rendered-body .catchup-quote {
+  background: rgba(56, 189, 248, 0.06);
+  border-left: 3px solid #38bdf8;
+  padding: 8px 12px;
+  border-radius: 0 8px 8px 0;
+  color: #c9d1d9;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.catchup-rendered-body .catchup-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 3px 0;
+}
+.catchup-rendered-body .bullet-dot {
+  color: #38bdf8;
+  font-weight: 900;
+}
+.catchup-rendered-body .catchup-todo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 3px 0;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.catchup-rendered-body .todo-box {
+  color: #f59e0b;
+}
+.catchup-rendered-body .catchup-todo.done .todo-box {
+  color: #10b981;
+}
+.catchup-rendered-body .catchup-gap {
+  height: 6px;
+}
+.catchup-empty {
+  text-align: center;
+  padding: 30px 16px;
+}
+.catchup-empty-icon {
+  font-size: 36px;
+  display: block;
+  margin-bottom: 10px;
+}
+.catchup-empty h4 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #f0f6fc;
+}
+.catchup-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: #8b949e;
+}
+.catchup-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid #21262d;
+  background: #0d1117;
+}
+.catchup-notes-link-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid #30363d;
+  color: #8b949e;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+.catchup-notes-link-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f0f6fc;
+  border-color: #58a6ff;
+}
+.catchup-confirm-btn {
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(56, 189, 248, 0.35);
+  transition: all 0.2s ease;
+}
+.catchup-confirm-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.55);
+}
+
+/* ── Feature 7: Gamified Moderation & Wheel Styles ───────────────────────── */
+.ctrl-btn.wheel-ctrl-btn:hover {
+  border-color: #8b5cf6;
+  color: #a78bfa;
+}
+
+/* Polls Top Bar & Quick Presets */
+.polls-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.wheel-sidebar-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(139, 92, 246, 0.15);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  color: #c4b5fd;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+.wheel-sidebar-btn:hover {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: #8b5cf6;
+  color: #ffffff;
+}
+
+.quick-poll-presets {
+  margin-bottom: 12px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  border: 1px solid #30363d;
+}
+.preset-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #8b949e;
+  margin-bottom: 6px;
+}
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preset-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #30363d;
+  color: #f0f6fc;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.preset-chip:hover {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+/* Roulette Modal */
+.roulette-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100005;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.roulette-modal-card {
+  width: 100%;
+  max-width: 480px;
+  background: #161b22;
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8), 0 0 28px rgba(139, 92, 246, 0.2);
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  overflow-y: auto;
+  animation: modalPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.roulette-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid #21262d;
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.08) 0%, transparent 100%);
+}
+.roulette-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.roulette-emoji {
+  font-size: 26px;
+  filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.6));
+}
+.roulette-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #f0f6fc;
+}
+.roulette-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #8b949e;
+}
+.roulette-close-btn {
+  background: transparent;
+  border: none;
+  color: #8b949e;
+  font-size: 22px;
+  cursor: pointer;
+  padding: 4px;
+  line-height: 1;
+  border-radius: 8px;
+  transition: all 0.15s ease;
+}
+.roulette-close-btn:hover {
+  color: #f0f6fc;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Tabs */
+.roulette-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 20px 0;
+  background: #161b22;
+}
+.roulette-tab {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #30363d;
+  color: #8b949e;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+.roulette-tab.active {
+  background: rgba(139, 92, 246, 0.2);
+  border-color: #8b5cf6;
+  color: #c4b5fd;
+}
+.roulette-tab:hover:not(:disabled) {
+  color: #f0f6fc;
+}
+
+/* Custom bar */
+.roulette-custom-bar {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px 0;
+}
+.roulette-custom-input {
+  flex: 1;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  color: #f0f6fc;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  outline: none;
+}
+.roulette-custom-input:focus {
+  border-color: #8b5cf6;
+}
+.roulette-apply-btn {
+  background: rgba(139, 92, 246, 0.2);
+  border: 1px solid #8b5cf6;
+  color: #c4b5fd;
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Wheel Stage */
+.roulette-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 20px 10px;
+}
+.roulette-pointer-arrow {
+  font-size: 22px;
+  color: #f59e0b;
+  margin-bottom: -10px;
+  z-index: 10;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+  animation: pointerBob 1s infinite alternate ease-in-out;
+}
+@keyframes pointerBob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-4px); }
+}
+.roulette-wheel-container {
+  position: relative;
+  width: 340px;
+  height: 340px;
+  max-width: 82vw;
+  max-height: 82vw;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.roulette-canvas {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6), 0 0 16px rgba(139, 92, 246, 0.25);
+}
+.roulette-center-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #30363d 0%, #161b22 100%);
+  border: 3px solid #f59e0b;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.8), 0 0 12px rgba(245, 158, 11, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 5;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.roulette-center-hub:hover:not(:disabled) {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow: 0 4px 18px rgba(245, 158, 11, 0.6);
+}
+.roulette-center-hub:active:not(:disabled) {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+.hub-spin-text {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f59e0b;
+  letter-spacing: 0.5px;
+}
+
+/* Winner Banner */
+.roulette-winner-banner {
+  margin: 10px 20px 0;
+  padding: 12px 16px;
+  background: rgba(139, 92, 246, 0.12);
+  border: 1px solid rgba(139, 92, 246, 0.35);
+  border-radius: 12px;
+  text-align: center;
+  animation: winnerCardPop 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.roulette-winner-banner.celebrate {
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.35);
+  border-color: #8b5cf6;
+}
+@keyframes winnerCardPop {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.winner-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f59e0b;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+.winner-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #f0f6fc;
+}
+.winner-hint {
+  font-size: 12px;
+  color: #8b949e;
+  margin-top: 4px;
+}
+
+/* Footer */
+.roulette-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-top: 1px solid #21262d;
+  background: #0d1117;
+  margin-top: 14px;
+}
+.roulette-sync-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #8b949e;
+}
+.roulette-sync-pill .sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+.roulette-spin-btn {
+  background: linear-gradient(135deg, #8b5cf6, #ec4899);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(139, 92, 246, 0.4);
+  transition: all 0.2s ease;
+}
+.roulette-spin-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(139, 92, 246, 0.6);
+}
+.roulette-spin-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 </style>
