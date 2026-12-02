@@ -979,6 +979,118 @@
       </div>
     </Teleport>
 
+    <!-- ── Official Share Sheet Modal ───────────────────────── -->
+    <Teleport to="body">
+      <div v-if="shareSheet.show" class="share-sheet-backdrop" @click.self="shareSheet.show = false">
+        <div class="share-sheet-panel">
+          <div class="share-sheet-handle"></div>
+          <div class="share-sheet-header">
+            <div class="share-sheet-heading">
+              <h4>Share</h4>
+              <p class="share-sheet-notice-title">{{ shareSheet.title }}</p>
+            </div>
+            <button class="share-sheet-close" @click="shareSheet.show = false" aria-label="Close">
+              <ion-icon :icon="closeOutline"></ion-icon>
+            </button>
+          </div>
+
+          <div class="share-apps-row">
+            <!-- Official WhatsApp Logo -->
+            <button class="share-app-item" @click="shareToWhatsApp">
+              <div class="share-app-circle share-app--whatsapp">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="#ffffff" aria-hidden="true">
+                  <path d="M16.01 3.2C8.94 3.2 3.2 8.94 3.2 16c0 2.26.59 4.46 1.71 6.4L3.1 28.9l6.67-1.75A12.76 12.76 0 0 0 16.01 28.8c7.06 0 12.8-5.74 12.8-12.8S23.07 3.2 16.01 3.2zm0 23.38c-2 0-3.95-.54-5.65-1.56l-.41-.24-3.96 1.04 1.06-3.86-.26-.4A10.56 10.56 0 0 1 5.42 16c0-5.84 4.75-10.59 10.59-10.59 5.84 0 10.59 4.75 10.59 10.59 0 5.84-4.75 10.58-10.59 10.58zm5.81-7.93c-.32-.16-1.88-.93-2.17-1.03-.29-.11-.5-.16-.71.16-.21.32-.82 1.03-1 1.24-.19.21-.37.24-.69.08-.32-.16-1.34-.49-2.55-1.58-.94-.84-1.58-1.88-1.76-2.2-.19-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.19.21-.32.32-.53.11-.21.05-.4-.03-.56-.08-.16-.71-1.72-.98-2.36-.26-.62-.52-.54-.71-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66s1.14 3.09 1.3 3.3c.16.21 2.25 3.44 5.46 4.82.76.33 1.36.53 1.82.67.77.24 1.46.21 2.01.13.61-.09 1.88-.77 2.15-1.51.26-.74.26-1.38.18-1.51-.08-.13-.29-.21-.61-.37z"/>
+                </svg>
+              </div>
+              <span>WhatsApp</span>
+            </button>
+
+            <!-- Official Telegram Logo -->
+            <button class="share-app-item" @click="shareToTelegram">
+              <div class="share-app-circle share-app--telegram">
+                <svg viewBox="0 0 32 32" width="24" height="24" fill="#ffffff" aria-hidden="true">
+                  <path d="M27.38 5.45L4.18 14.4c-1.58.63-1.57 1.52-.29 1.91l5.95 1.86 13.78-8.69c.65-.4 1.25-.18.76.25L13.21 19.81l-.44 6.23c.65 0 .93-.3 1.29-.65l3.11-3.02 6.46 4.77c1.19.66 2.05.32 2.34-1.1l4.24-19.99c.43-1.74-.66-2.53-2.83-1.6z"/>
+                </svg>
+              </div>
+              <span>Telegram</span>
+            </button>
+
+            <!-- Official X Logo -->
+            <button class="share-app-item" @click="shareToX">
+              <div class="share-app-circle share-app--x">
+                <svg viewBox="0 0 24 24" width="21" height="21" fill="#ffffff" aria-hidden="true">
+                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                </svg>
+              </div>
+              <span>X</span>
+            </button>
+
+            <!-- System Native Share -->
+            <button v-if="shareSheet.canNative" class="share-app-item" @click="shareToNative">
+              <div class="share-app-circle share-app--more">
+                <ion-icon :icon="shareSocialOutline"></ion-icon>
+              </div>
+              <span>More</span>
+            </button>
+          </div>
+
+          <div class="share-copy-bar">
+            <span class="share-copy-url">{{ shareSheet.url }}</span>
+            <button class="share-copy-btn" :class="{ 'share-copy-btn--done': shareSheet.copied }" @click="copyShareLink">
+              {{ shareSheet.copied ? 'Copied' : 'Copy' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- ── Official Add to Calendar Sheet Modal ──────────────── -->
+    <Teleport to="body">
+      <div v-if="calendarSheet.show" class="share-sheet-backdrop" @click.self="calendarSheet.show = false">
+        <div class="share-sheet-panel">
+          <div class="share-sheet-handle"></div>
+          <div class="share-sheet-header">
+            <div class="share-sheet-heading">
+              <h4>Add to Calendar</h4>
+              <p class="share-sheet-notice-title">{{ calendarSheet.title }}</p>
+            </div>
+            <button class="share-sheet-close" @click="calendarSheet.show = false" aria-label="Close">
+              <ion-icon :icon="closeOutline"></ion-icon>
+            </button>
+          </div>
+
+          <div class="cal-options-list">
+            <button class="cal-option-row" @click="openGoogleCalendar">
+              <div class="cal-option-icon cal-icon--google">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path fill="#4285F4" d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z"/>
+                  <path fill="#34A853" d="M7 11h5v5H7z"/>
+                  <path fill="#FBBC05" d="M12 11h5v2.5h-5z"/>
+                  <path fill="#EA4335" d="M12 13.5h5V16h-5z"/>
+                </svg>
+              </div>
+              <div class="cal-option-info">
+                <span class="cal-option-title">Google Calendar</span>
+                <span class="cal-option-sub">Save reminder directly in your Google Calendar</span>
+              </div>
+              <ion-icon :icon="chevronForwardOutline" class="cal-option-arrow"></ion-icon>
+            </button>
+
+            <button class="cal-option-row" @click="downloadCalendarIcs">
+              <div class="cal-option-icon cal-icon--ics">
+                <ion-icon :icon="downloadOutline"></ion-icon>
+              </div>
+              <div class="cal-option-info">
+                <span class="cal-option-title">Download iCal (.ics)</span>
+                <span class="cal-option-sub">Works with Apple Calendar, Outlook &amp; phone calendars</span>
+              </div>
+              <ion-icon :icon="chevronForwardOutline" class="cal-option-arrow"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <ion-action-sheet
       :is-open="showHeaderActionSheet"
       :buttons="boardActionSheetButtons"
@@ -1047,6 +1159,8 @@ export default {
       eyeOutline, cloudDownloadOutline, imageOutline,
       thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline,
       showHeaderActionSheet: false,
+      shareSheet: { show: false, title: '', orgName: '', shareText: '', tgText: '', url: '', canNative: false, copied: false },
+      calendarSheet: { show: false, title: '', cleanBody: '', location: '', eventDate: null, endDate: null, googleUrl: '' },
       notificationPermission: 'default',
       dismissedTicker: false,
       lastVisitTimestamp: null,
@@ -1643,82 +1757,64 @@ export default {
       const title = notice.title || 'Official Announcement';
       const cleanBody = (notice.body || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
       const summary = cleanBody.length > 140 ? cleanBody.substring(0, 140) + '...' : cleanBody;
-      
+
       const frontendBase = (typeof window !== 'undefined' && window.location.origin && !window.location.origin.includes('localhost'))
         ? window.location.origin
-        : 'https://bugema-notice.vercel.app';
+        : 'https://notices.bugemauniv.ac.ug';
       const noticeShareUrl = `${frontendBase}/share/notice/${notice.id}`;
-      const shareText = `📢 *${orgName.toUpperCase()} DIGITAL NOTICE BOARD*\n📌 *Dept:* ${deptName}\n\n*Title:* ${title}\n\n${summary}\n\n🔗 *Read Full Notice:* ${noticeShareUrl}`;
+      const shareText = `${orgName.toUpperCase()} NOTICE BOARD\n${deptName}\n\n${title}\n\n${summary}\n\n${noticeShareUrl}`;
 
-      const canWebShare = typeof navigator !== 'undefined' && Boolean(navigator.share);
-
-      const alert = await alertController.create({
-        header: '🔗 Share Announcement',
-        subHeader: title,
-        message: 'Choose how you want to share this notice:',
-        buttons: [
-          {
-            text: '💚 Share via WhatsApp',
-            handler: () => {
-              const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
-              if (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform()) {
-                window.open(waUrl, '_system');
-              } else {
-                window.open(waUrl, '_blank', 'noopener,noreferrer');
-              }
-            }
-          },
-          {
-            text: '✈️ Share via Telegram',
-            handler: () => {
-              const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(noticeShareUrl)}&text=${encodeURIComponent(`📢 *${orgName}* - ${title}`)}`;
-              if (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform()) {
-                window.open(tgUrl, '_system');
-              } else {
-                window.open(tgUrl, '_blank', 'noopener,noreferrer');
-              }
-            }
-          },
-          {
-            text: '📋 Copy Direct Link',
-            handler: async () => {
-              try {
-                await navigator.clipboard.writeText(noticeShareUrl);
-                const toast = await toastController.create({
-                  message: '📋 Direct notice link copied to clipboard!',
-                  duration: 2500,
-                  color: 'success',
-                  position: 'bottom'
-                });
-                await toast.present();
-              } catch (e) {
-                console.warn('Clipboard copy error:', e);
-              }
-            }
-          },
-          ...(canWebShare ? [{
-            text: '📱 Device Native Share Sheet',
-            handler: async () => {
-              try {
-                await navigator.share({
-                  title: `${orgName} - ${title}`,
-                  text: shareText,
-                  url: noticeShareUrl
-                });
-              } catch (e) {
-                if (e.name !== 'AbortError') {
-                  console.warn('Native share error:', e);
-                }
-              }
-            }
-          }] : []),
-          {
-            text: 'Cancel',
-            role: 'cancel'
-          }
-        ]
-      });
-      await alert.present();
+      this.shareSheet = {
+        show: true,
+        title,
+        orgName,
+        shareText,
+        tgText: `${orgName} - ${title}`,
+        url: noticeShareUrl,
+        canNative: typeof navigator !== 'undefined' && Boolean(navigator.share),
+        copied: false
+      };
+    },
+    _openShareExternal(url) {
+      if (typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform()) {
+        window.open(url, '_system');
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      this.shareSheet.show = false;
+    },
+    shareToWhatsApp() {
+      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(this.shareSheet.shareText)}`;
+      this._openShareExternal(waUrl);
+    },
+    shareToTelegram() {
+      const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(this.shareSheet.url)}&text=${encodeURIComponent(this.shareSheet.tgText)}`;
+      this._openShareExternal(tgUrl);
+    },
+    shareToX() {
+      const xUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(this.shareSheet.tgText)}&url=${encodeURIComponent(this.shareSheet.url)}`;
+      this._openShareExternal(xUrl);
+    },
+    async shareToNative() {
+      try {
+        await navigator.share({
+          title: this.shareSheet.tgText,
+          text: this.shareSheet.shareText,
+          url: this.shareSheet.url
+        });
+        this.shareSheet.show = false;
+      } catch (e) {
+        if (e.name !== 'AbortError') console.warn('Native share error:', e);
+      }
+    },
+    async copyShareLink() {
+      try {
+        await navigator.clipboard.writeText(this.shareSheet.url);
+        this.shareSheet.copied = true;
+        setTimeout(() => { this.shareSheet.copied = false; }, 2000);
+      } catch (e) {
+        console.warn('Clipboard copy error:', e);
+      }
     },
     async addToCalendar(notice) {
       if (!notice) return;
@@ -1728,9 +1824,8 @@ export default {
       const deptName = notice.dept_name || notice.org_name || 'Bugema University';
       const location = `${deptName} - Digital Notice Board`;
 
-      // Event Date: Default to expires_at if set, otherwise notice created_at
       const eventDate = notice.expires_at ? new Date(notice.expires_at) : new Date(notice.created_at || Date.now());
-      const endDate = new Date(eventDate.getTime() + 60 * 60 * 1000); // 1 hour event duration
+      const endDate = new Date(eventDate.getTime() + 60 * 60 * 1000);
 
       const formatISOForCalendar = (date) => {
         return date.toISOString().replace(/-|:|\.\d+/g, '');
@@ -1738,33 +1833,30 @@ export default {
 
       const startISO = formatISOForCalendar(eventDate);
       const endISO = formatISOForCalendar(endDate);
-
       const googleUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(title)}&details=${encodeURIComponent(cleanBody)}&location=${encodeURIComponent(location)}&dates=${startISO}/${endISO}`;
 
-      const alert = await alertController.create({
-        header: '🗓️ Add to Calendar',
-        subHeader: title,
-        message: 'Save announcement date to your preferred calendar:',
-        buttons: [
-          {
-            text: '📅 Google Calendar',
-            handler: () => {
-              window.open(googleUrl, '_blank', 'noopener,noreferrer');
-            }
-          },
-          {
-            text: '📥 Download iCal (.ics)',
-            handler: () => {
-              this.downloadIcsFile(title, cleanBody, location, eventDate, endDate);
-            }
-          },
-          {
-            text: 'Cancel',
-            role: 'cancel'
-          }
-        ]
-      });
-      await alert.present();
+      this.calendarSheet = {
+        show: true,
+        title,
+        cleanBody,
+        location,
+        eventDate,
+        endDate,
+        googleUrl
+      };
+    },
+    openGoogleCalendar() {
+      if (this.calendarSheet.googleUrl) {
+        window.open(this.calendarSheet.googleUrl, '_blank', 'noopener,noreferrer');
+      }
+      this.calendarSheet.show = false;
+    },
+    downloadCalendarIcs() {
+      const c = this.calendarSheet;
+      if (c.eventDate && c.endDate) {
+        this.downloadIcsFile(c.title, c.cleanBody, c.location, c.eventDate, c.endDate);
+      }
+      this.calendarSheet.show = false;
     },
     downloadIcsFile(title, details, location, startDate, endDate) {
       const formatIcsDate = (date) => {
@@ -7000,6 +7092,315 @@ body.dark .audio-reader-btn--active,
 html.dark .audio-reader-btn--active,
 .dark .audio-reader-btn--active {
   color: #ffd700 !important;
+}
+
+/* ── Official Share Sheet Modal ─────────────────────────────── */
+.share-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.share-sheet-panel {
+  width: 100%;
+  max-width: 400px;
+  background: #ffffff;
+  color: #111827;
+  border-radius: 18px;
+  padding: 16px 20px 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  animation: shareSheetIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes shareSheetIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.share-sheet-handle {
+  display: none;
+  width: 38px;
+  height: 4px;
+  border-radius: 4px;
+  background: #d1d5db;
+  margin: 0 auto 12px;
+}
+
+.share-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.share-sheet-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.share-sheet-heading h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #111827;
+}
+
+.share-sheet-notice-title {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: #6b7280;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.share-sheet-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: #f3f4f6;
+  color: #4b5563;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.share-sheet-close:hover {
+  background: #e5e7eb;
+}
+
+.share-apps-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-around;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.share-app-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+  color: #374151;
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: transform 0.15s ease;
+}
+
+.share-app-item:hover {
+  transform: translateY(-2px);
+}
+
+.share-app-circle {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.share-app--whatsapp { background: #25D366; }
+.share-app--telegram { background: #229ED9; }
+.share-app--x        { background: #0f1419; }
+.share-app--more     { background: #f3f4f6; color: #111827; font-size: 1.3rem; }
+
+.share-copy-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 6px 6px 6px 12px;
+}
+
+.share-copy-url {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: #4b5563;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-copy-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: #1208a1;
+  color: #ffffff;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.share-copy-btn--done {
+  background: #059669;
+}
+
+@media (max-width: 600px) {
+  .share-sheet-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .share-sheet-panel {
+    max-width: 100%;
+    border-radius: 20px 20px 0 0;
+    padding: 12px 18px 26px;
+  }
+  .share-sheet-handle {
+    display: block;
+  }
+}
+
+body.dark .share-sheet-panel, html.dark .share-sheet-panel, .dark .share-sheet-panel {
+  background: #16181c;
+  color: #f3f4f6;
+  border: 1px solid #2f3336;
+}
+body.dark .share-sheet-heading h4, html.dark .share-sheet-heading h4, .dark .share-sheet-heading h4 {
+  color: #f3f4f6;
+}
+body.dark .share-sheet-notice-title, html.dark .share-sheet-notice-title, .dark .share-sheet-notice-title {
+  color: #9ca3af;
+}
+body.dark .share-sheet-close, html.dark .share-sheet-close, .dark .share-sheet-close {
+  background: #27272a;
+  color: #d4d4d8;
+}
+body.dark .share-app-item, html.dark .share-app-item, .dark .share-app-item {
+  color: #e5e7eb;
+}
+body.dark .share-app--x, html.dark .share-app--x, .dark .share-app--x {
+  background: #27272a;
+}
+body.dark .share-app--more, html.dark .share-app--more, .dark .share-app--more {
+  background: #27272a;
+  color: #f3f4f6;
+}
+body.dark .share-copy-bar, html.dark .share-copy-bar, .dark .share-copy-bar {
+  background: #1e2430;
+  border-color: #2f3336;
+}
+body.dark .share-copy-url, html.dark .share-copy-url, .dark .share-copy-url {
+  color: #9ca3af;
+}
+
+/* ── Add to Calendar Sheet Options ─────────────────────────── */
+.cal-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cal-option-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #e5e7eb;
+  background: #f9fafb;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cal-option-row:hover {
+  background: #f3f4f6;
+  border-color: rgba(18, 8, 161, 0.3);
+}
+
+.cal-option-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cal-icon--google {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.cal-icon--ics {
+  background: rgba(18, 8, 161, 0.1);
+  color: #1208a1;
+  font-size: 1.25rem;
+}
+
+.cal-option-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cal-option-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.cal-option-sub {
+  font-size: 0.74rem;
+  color: #6b7280;
+}
+
+.cal-option-arrow {
+  font-size: 1rem;
+  color: #9ca3af;
+  flex-shrink: 0;
+}
+
+body.dark .cal-option-row, html.dark .cal-option-row, .dark .cal-option-row {
+  background: #1e2430;
+  border-color: #2f3336;
+}
+body.dark .cal-option-row:hover, html.dark .cal-option-row:hover, .dark .cal-option-row:hover {
+  background: #252d3d;
+  border-color: rgba(255, 215, 0, 0.35);
+}
+body.dark .cal-icon--google, html.dark .cal-icon--google, .dark .cal-icon--google {
+  background: #27272a;
+  border-color: #3f3f46;
+}
+body.dark .cal-icon--ics, html.dark .cal-icon--ics, .dark .cal-icon--ics {
+  background: rgba(255, 215, 0, 0.12);
+  color: #ffd700;
+}
+body.dark .cal-option-title, html.dark .cal-option-title, .dark .cal-option-title {
+  color: #f3f4f6;
+}
+body.dark .cal-option-sub, html.dark .cal-option-sub, .dark .cal-option-sub {
+  color: #9ca3af;
 }
 
 /* Mobile Department dropdown & Bottom Nav */

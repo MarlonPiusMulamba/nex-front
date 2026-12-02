@@ -33,7 +33,7 @@
               :class="{ 'theme-chip--active': i18nState.theme === 'light' }"
               @click="changeTheme('light')"
             >
-              <span class="chip-icon">☀️</span>
+              <ion-icon :icon="sunnyOutline" class="chip-ion-icon"></ion-icon>
               <span class="chip-label">{{ t('light_mode') }}</span>
             </div>
             
@@ -42,7 +42,7 @@
               :class="{ 'theme-chip--active': i18nState.theme === 'dark' }"
               @click="changeTheme('dark')"
             >
-              <span class="chip-icon">🌙</span>
+              <ion-icon :icon="moonOutline" class="chip-ion-icon"></ion-icon>
               <span class="chip-label">{{ t('dark_mode') }}</span>
             </div>
           </div>
@@ -118,117 +118,21 @@
           </div>
         </div>
 
-        <!-- Install Mobile App Section -->
+        <!-- Install PWA App Section (Windows, Android & iOS) -->
         <div class="settings-card install-card">
           <div class="card-header">
             <ion-icon :icon="downloadOutline" class="section-icon"></ion-icon>
             <div>
-              <h3>Bugema Digital Notice Board App</h3>
-              <p class="section-desc">Download native Android APK, iOS profile, or 1-click PWA</p>
+              <h3>Install Notice Board App</h3>
+              <p class="section-desc">Works on Windows, Android &amp; iOS — runs full-screen with instant notifications</p>
             </div>
           </div>
 
-          <!-- Install Platform Selector Tabs -->
-          <div class="install-tabs-grid">
-            <button 
-              class="install-tab" 
-              :class="{ 'install-tab--active': activeInstallTab === 'android' }"
-              @click="activeInstallTab = 'android'"
-            >
-              <span class="tab-emoji"></span>
-              <span>Android</span>
-            </button>
-
-            <button 
-              class="install-tab" 
-              :class="{ 'install-tab--active': activeInstallTab === 'pwa' }"
-              @click="activeInstallTab = 'pwa'"
-            >
-              <span class="tab-emoji"></span>
-              <span>PWA App</span>
-            </button>
-
-            <button 
-              class="install-tab" 
-              :class="{ 'install-tab--active': activeInstallTab === 'ios' }"
-              @click="activeInstallTab = 'ios'"
-            >
-              <span class="tab-emoji"></span>
-              <span>iOS (iPhone)</span>
-            </button>
-          </div>
-
-          <!-- Tab 1: Android (.APK Direct Download & Manual Installation Guide) -->
-          <div v-if="activeInstallTab === 'android'" class="install-tab-content">
-            <div class="install-info-box">
-              <p class="install-instruction">
-                <strong>Official Bugema Notice Board Android App (v1.0.0):</strong> Download the compiled Android package (.APK) directly to your device.
-              </p>
-            </div>
-
-            <!-- Downloading Progress Bar UI -->
-            <div v-if="apkDownloading" class="progress-wrap">
-              <div class="progress-info-row">
-                <span class="status-pulse">⬇️ Downloading Package...</span>
-                <span class="progress-pct">{{ apkProgress }}%</span>
-              </div>
-              <div class="progress-size-row">
-                <span>{{ downloadedBytesStr }} / {{ totalBytesStr }}</span>
-              </div>
-              <div class="progress-bar-track">
-                <div class="progress-bar-fill" :style="{ width: apkProgress + '%' }"></div>
-              </div>
-            </div>
-
-            <!-- Download Complete State: Manual Installation Instructions -->
-            <div v-else-if="apkDownloaded" class="download-completed-box">
-              <div class="completed-badge">
-                <span>✅ APK Saved to Downloads (Bugema_Notice_Board.apk)</span>
-              </div>
-              
-              <div class="manual-install-card">
-                <h4 class="install-guide-title">How to Install on your Phone:</h4>
-                <ol class="manual-steps-list">
-                  <li>Swipe down your <strong>Notification Bar</strong> or open your phone's <strong>Files / Downloads</strong> app.</li>
-                  <li>Tap <strong><code>Bugema_Notice_Board.apk</code></strong>.</li>
-                  <li>Tap <strong>Install</strong> (Allow <em>"Install from Unknown Sources"</em> if prompted by Android).</li>
-                </ol>
-              </div>
-
-              <a href="/Bugema_Notice_Board.apk" download="Bugema_Notice_Board.apk" class="install-action-btn-link" style="text-decoration: none;" @click="startApkDownload">
-                <ion-button expand="block" fill="outline" class="ios-action-btn">
-                  <ion-icon :icon="arrowDownCircleOutline" slot="start"></ion-icon>
-                  Download APK Again
-                </ion-button>
-              </a>
-            </div>
-
-            <!-- Initial State: Download Button -->
-            <div v-else class="install-action-wrapper">
-              <a href="/Bugema_Notice_Board.apk" download="Bugema_Notice_Board.apk" class="install-action-btn-link" style="text-decoration: none;" @click="startApkDownload">
-                <ion-button 
-                  expand="block" 
-                  class="install-action-btn pulse-glow" 
-                >
-                  <ion-icon :icon="arrowDownCircleOutline" slot="start"></ion-icon>
-                  Download Android APK
-                </ion-button>
-              </a>
-            </div>
-          </div>
-
-          <!-- Tab 2: PWA Instant Standalone Web App Installation -->
-          <div v-else-if="activeInstallTab === 'pwa'" class="install-tab-content">
-            <div class="install-info-box">
-              <p class="install-instruction">
-                <strong>Instant PWA Web App:</strong> Install full-screen Bugema Notice Board directly onto your phone screen (Standalone App mode).
-              </p>
-            </div>
-
+          <div class="install-tab-content">
             <!-- PWA Downloading Progress UI -->
             <div v-if="pwaDownloading" class="progress-wrap">
               <div class="progress-info-row">
-                <span class="status-pulse">Launching PWA App Installer...</span>
+                <span class="status-pulse">Launching App Installer...</span>
                 <span class="progress-pct">{{ pwaProgress }}%</span>
               </div>
               <div class="progress-bar-track">
@@ -239,103 +143,48 @@
             <!-- Already Installed State -->
             <div v-if="isPwaInstalled || pwaInstalled" class="download-completed-box">
               <div class="completed-badge">
-                <span>✅ Bugema Notice Board App is installed</span>
+                <ion-icon :icon="checkmarkCircle" style="font-size: 1.1rem;"></ion-icon>
+                <span>Bugema Notice Board App is installed</span>
               </div>
               <p class="ready-desc" style="margin:0; font-size:0.8rem; color:#6b7280; line-height:1.4;">
-                Open it from your home screen — it runs full-screen just like a native app.
+                Open it from your home screen or desktop — it runs full-screen just like a native app.
               </p>
             </div>
 
             <!-- Primary Action Button: Install App -->
-            <ion-button v-else expand="block" class="install-action-btn pwa-btn pulse-glow" @click="installPWA">
-              <ion-icon :icon="arrowDownCircleOutline" slot="start"></ion-icon>
-              Install App
-            </ion-button>
+            <button v-else type="button" class="pwa-install-btn" @click="installPWA">
+              <ion-icon :icon="arrowDownCircleOutline"></ion-icon>
+              <span>Install App</span>
+            </button>
 
-            <!-- Installation Guide Card -->
-            <div class="manual-install-card pwa-guide-card" style="margin-top: 12px;">
-              <h4 class="install-guide-title">📲 How to Install Standalone Web App:</h4>
-              <ol class="manual-steps-list">
-                <li>Tap <strong>Install App</strong> above.</li>
-                <li>Chrome shows a dialog — on Android it may say <strong>"Add to Home screen"</strong>. That is the REAL install, not a shortcut.</li>
-                <li>Tap <strong>Install / Add</strong> — Bugema Notice Board launches full-screen, no browser URL bar.</li>
-              </ol>
-              <div class="pwa-note-box" style="margin-top: 8px; font-size: 0.75rem; color: #6b7280; line-height: 1.35;">
-                💡 <em>Shortcut vs App: a home-screen <strong>shortcut</strong> opens in the browser with a URL bar. A <strong>real install</strong> opens in its own window with no URL bar. On Android, the dialog from "Install App" above is a real install.</em>
+            <p v-if="pwaMessage" class="pwa-status-msg" style="margin: 4px 0 0;">{{ pwaMessage }}</p>
+
+            <!-- Cross-Platform PWA Guide: Windows, Android, iOS -->
+            <div class="pwa-platforms-list">
+              <div class="pwa-platform-row">
+                <span class="pwa-os-badge">Windows / Desktop</span>
+                <p class="pwa-os-steps">Click <strong>Install App</strong> above or the install icon in your Chrome / Edge address bar.</p>
+              </div>
+              <div class="pwa-platform-row">
+                <span class="pwa-os-badge">Android</span>
+                <p class="pwa-os-steps">Tap <strong>Install App</strong> above (or Chrome menu <strong>⋮ → Install app</strong>) to add to your home screen.</p>
+              </div>
+              <div class="pwa-platform-row">
+                <span class="pwa-os-badge">iOS (iPhone / iPad)</span>
+                <p class="pwa-os-steps">Open in <strong>Safari</strong>, tap the <strong>Share</strong> button, then choose <strong>Add to Home Screen</strong>.</p>
               </div>
             </div>
 
-            <!-- Live Diagnostic -->
-            <div class="pwa-diagnostic-box" style="margin-top: 10px; padding: 8px 10px; background: rgba(15,23,42,0.5); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;">
-              <div v-for="(line, i) in pwaStatusLines" :key="i" style="display:flex; gap:6px; align-items:flex-start; font-size:0.72rem; line-height:1.35; color:#9ca3af; padding:2px 0;">
-                <span>{{ line.ok ? '✅' : '⚠️' }}</span><span>{{ line.text }}</span>
-              </div>
-            </div>
-
-            <ion-button expand="block" fill="outline" size="small" class="pwa-reset-btn" @click="resetPwaInstaller" style="margin-top:8px;">
-              ↺ Reset App Installer (fix stuck installs)
-            </ion-button>
-
-            <p v-if="pwaMessage" class="pwa-status-msg" style="margin-top: 8px;">{{ pwaMessage }}</p>
-          </div>
-
-          <!-- Tab 3: iOS Installation Instructions & Direct IPA Download -->
-          <div v-else-if="activeInstallTab === 'ios'" class="install-tab-content">
-            <div class="install-info-box">
-              <p class="install-instruction">
-                <strong>Official Bugema Notice Board iOS App:</strong> Install Over-The-Air (OTA), download the <code>.IPA</code> file, or add the Safari Web App to your home screen.
-              </p>
-            </div>
-
-            <!-- iOS Direct Install & IPA Download Buttons -->
-            <div class="ios-btn-stack" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px;">
-              <!-- Action 1: Over-The-Air (OTA) Direct iPhone Install -->
-              <a 
-                :href="iosManifestUrl" 
-                class="install-action-btn-link"
-                style="text-decoration: none;"
-              >
-                <ion-button expand="block" class="install-action-btn pulse-glow" style="--background: #1208a1; --color: #ffffff;">
-                  <span style="margin-right: 8px; font-size: 1.1rem;"></span>
-                  Install Directly on iPhone (OTA)
-                </ion-button>
-              </a>
-
-              <!-- Action 2: Direct .IPA File Download -->
-              <a 
-                href="/Bugema_Notice_Board.ipa" 
-                download="Bugema_Notice_Board.ipa" 
-                class="install-action-btn-link"
-                style="text-decoration: none;"
-              >
-                <ion-button expand="block" fill="outline" class="ios-action-btn">
-                  <ion-icon :icon="arrowDownCircleOutline" slot="start"></ion-icon>
-                  Download .IPA File (iOS)
-                </ion-button>
-              </a>
-            </div>
-
-            <!-- iOS Safari PWA Guide -->
-            <div class="manual-install-card ios-pwa-card">
-              <h4 class="install-guide-title">📲 How to Install via Safari (Web App):</h4>
-              <ol class="manual-steps-list">
-                <li>Open this site in <strong>Safari</strong> on your iPhone / iPad.</li>
-                <li>Tap the <strong>Share</strong> button (bottom toolbar).</li>
-                <li>Scroll down & tap <strong>Add to Home Screen ➕</strong>.</li>
-              </ol>
-            </div>
-
-            <ion-button expand="block" fill="outline" class="ios-action-btn" @click="copyIosShareLink" style="margin-top: 10px;">
-              <ion-icon :icon="copyOutline" slot="start"></ion-icon>
-              Copy Link for Safari
-            </ion-button>
+            <button type="button" class="pwa-reset-link" @click="resetPwaInstaller">
+              Reset app installer (fix stuck installs)
+            </button>
           </div>
         </div>
 
         <div class="settings-footer-btn">
-          <ion-button expand="block" class="done-btn" @click="close">
+          <button type="button" class="settings-close-footer-btn" @click="close">
             {{ t('close') }}
-          </ion-button>
+          </button>
         </div>
 
       </div>
@@ -349,7 +198,7 @@ import {
   IonButton, IonIcon, IonToggle, toastController
 } from '@ionic/vue';
 import {
-  settingsOutline, closeOutline, moonOutline, languageOutline,
+  settingsOutline, closeOutline, moonOutline, sunnyOutline, languageOutline,
   checkmarkCircle, colorWandOutline, downloadOutline,
   arrowDownCircleOutline, folderOpenOutline, flashOutline, copyOutline,
   phonePortraitOutline
@@ -373,6 +222,7 @@ export default {
       settingsOutline,
       closeOutline,
       moonOutline,
+      sunnyOutline,
       languageOutline,
       checkmarkCircle,
       colorWandOutline,
@@ -795,8 +645,10 @@ export default {
 
 <style scoped>
 .settings-toolbar {
-  --background: #111827;
-  --color: #ffffff;
+  --background: #ffffff;
+  --color: #111827;
+  --border-color: #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
 }
 
 .settings-title {
@@ -805,7 +657,7 @@ export default {
   gap: 8px;
   font-size: 1.05rem;
   font-weight: 800;
-  color: #1208a1;
+  color: #111827;
 }
 .header-icon {
   font-size: 1.2rem;
@@ -813,40 +665,40 @@ export default {
 }
 
 .close-btn {
-  --color: #9ca3af;
-  font-size: 1.3rem;
+  --color: #4b5563;
+  font-size: 1.35rem;
 }
 
 .settings-content {
-  --background: var(--ion-background-color, #f9fafb);
+  --background: #f3f4f6;
 }
 
 .settings-container {
-  max-width: 520px;
+  max-width: 500px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   padding-bottom: 24px;
 }
 
 .settings-card {
-  background: var(--ion-card-background, #ffffff);
-  border: 1px solid rgba(18, 8, 161, 0.2);
-  border-radius: 16px;
-  padding: 16px 18px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
 }
 
 .card-header {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .section-icon {
-  font-size: 1.4rem;
+  font-size: 1.3rem;
   color: #1208a1;
   margin-top: 2px;
   flex-shrink: 0;
@@ -854,73 +706,89 @@ export default {
 
 .card-header h3 {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 800;
-  color: var(--ion-text-color, #111827);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #111827;
 }
 
 .section-desc {
-  margin: 4px 0 0 0;
-  font-size: 0.8rem;
+  margin: 3px 0 0 0;
+  font-size: 0.78rem;
   color: #6b7280;
 }
 
-/* Theme Chips */
+/* Theme Segmented Control */
 .theme-options-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 6px;
+  background: #f3f4f6;
+  padding: 4px;
+  border-radius: 12px;
 }
 
 .theme-chip {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px 14px;
-  background: rgba(18, 8, 161, 0.05);
-  border: 1.5px solid rgba(18, 8, 161, 0.2);
-  border-radius: 12px;
+  gap: 7px;
+  padding: 9px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 9px;
   cursor: pointer;
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--ion-text-color, #374151);
-  transition: all 0.2s ease;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #4b5563;
+  transition: all 0.18s ease;
+}
+
+.chip-ion-icon {
+  font-size: 1.05rem;
 }
 
 .theme-chip--active {
-  background: rgba(18, 8, 161, 0.18);
-  border-color: #1208a1;
+  background: #ffffff;
   color: #1208a1;
-  box-shadow: 0 2px 8px rgba(18, 8, 161, 0.2);
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
 /* Language List */
 .lang-options-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 .lang-option-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1.5px solid rgba(18, 8, 161, 0.15);
-  background: rgba(18, 8, 161, 0.03);
+  padding: 11px 14px;
+  border: none;
+  border-bottom: 1px solid #f3f4f6;
+  background: #ffffff;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 0.15s ease;
+}
+
+.lang-option-row:last-child {
+  border-bottom: none;
+}
+
+.lang-option-row:hover {
+  background: #f9fafb;
 }
 
 .lang-option--selected {
-  border-color: #1208a1;
-  background: rgba(18, 8, 161, 0.12);
+  background: rgba(18, 8, 161, 0.05);
 }
 
 .lang-flag-box {
-  font-size: 1.5rem;
+  font-size: 1.35rem;
 }
 
 .lang-details {
@@ -930,18 +798,18 @@ export default {
 }
 
 .lang-name {
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 700;
-  color: var(--ion-text-color, #111827);
+  color: #111827;
 }
 
 .lang-sub {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: #6b7280;
 }
 
 .check-icon {
-  font-size: 1.3rem;
+  font-size: 1.25rem;
   color: #1208a1;
 }
 
@@ -950,52 +818,141 @@ export default {
   align-items: center;
   justify-content: space-between;
   width: 100%;
+  gap: 12px;
 }
 
 .done-btn {
   --background: #1208a1;
-  --color: #000000;
-  font-weight: 800;
+  --color: #ffffff;
+  font-weight: 700;
   border-radius: 12px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 /* 📱 Install App Section Styles */
 .install-card {
-  border-color: rgba(18, 8, 161, 0.35);
-  background: linear-gradient(180deg, rgba(18, 8, 161, 0.05) 0%, var(--ion-card-background, #ffffff) 100%);
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
 }
 
 .install-tabs-grid {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
+  gap: 6px;
+  background: #f3f4f6;
+  padding: 4px;
+  border-radius: 12px;
   margin-bottom: 14px;
 }
 
 .install-tab {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 10px 6px;
-  border-radius: 12px;
-  border: 1.5px solid rgba(18, 8, 161, 0.2);
-  background: rgba(18, 8, 161, 0.05);
-  color: var(--ion-text-color, #374151);
+  padding: 9px 6px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #4b5563;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.18s ease;
   outline: none;
 }
 
 .install-tab--active {
   background: #1208a1 !important;
-  color: #000000 !important;
-  border-color: transparent !important;
-  font-weight: 800 !important;
-  box-shadow: 0 3px 10px rgba(18, 8, 161, 0.3);
+  color: #ffffff !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(18, 8, 161, 0.25);
+}
+
+.pwa-install-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(18, 8, 161, 0.32);
+  background: rgba(18, 8, 161, 0.06);
+  color: #1208a1;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.pwa-install-btn:hover {
+  background: rgba(18, 8, 161, 0.12);
+  border-color: #1208a1;
+}
+.pwa-install-btn ion-icon {
+  font-size: 1.15rem;
+}
+
+.settings-close-footer-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 11px;
+  border: 1px solid #e5e7eb;
+  background: #e5e7eb;
+  color: #111827;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 4px;
+  transition: background 0.15s ease;
+}
+.settings-close-footer-btn:hover {
+  background: #d1d5db;
+}
+
+.pwa-platforms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pwa-platform-row {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.pwa-os-badge {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #1208a1;
+  margin-bottom: 3px;
+}
+
+.pwa-os-steps {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #4b5563;
+  line-height: 1.4;
+}
+
+.pwa-reset-link {
+  background: transparent;
+  border: none;
+  color: #6b7280;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px 0 0;
+  align-self: center;
+}
+
+.pwa-reset-link:hover {
+  color: #1208a1;
 }
 
 .tab-emoji {
