@@ -330,6 +330,7 @@ export default {
         if (data.success) {
           localStorage.setItem('userId', data.user_id);
           localStorage.setItem('username', data.username);
+          localStorage.setItem('nexfiMember', data.nexfi_member === false ? '0' : '1');
 
           try {
             window.dispatchEvent(new CustomEvent('user:login', { detail: { userId: data.user_id } }));
@@ -343,7 +344,7 @@ export default {
           
           // Redirect to home after successful login
           setTimeout(() => {
-            this.$router.push('/tabs/feed');
+            this.$router.push(data.nexfi_member === false ? '/join-nexfi' : '/tabs/feed');
           }, 1500);
         } else {
           this.showAlert(data.message || 'Login failed. Please try again.');

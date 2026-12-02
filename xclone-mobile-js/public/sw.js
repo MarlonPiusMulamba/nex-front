@@ -33,63 +33,52 @@ self.addEventListener('push', function (event) {
 
     const isCall = data.type === 'call';
     const isMissedCall = data.type === 'missed_call';
+    const isMessage = data.type === 'message';
+    const isNotice = !isCall && !isMissedCall && !isMessage && (data.type === 'notice' || !!data.org_slug || !data.type);
+    const orgSlug = data.org_slug || 'bugema';
+    const brandIcon = isNotice ? '/bugema-logo.png' : '/favicon.png';
 
     const options = {
         body: data.body || data.message || 'New update from NexFi',
-        icon: '/favicon.png',
-        badge: '/favicon.png',
+        icon: brandIcon,
+        badge: brandIcon,
         vibrate: isCall ? [500, 200, 500, 200, 500, 200, 500, 200, 500] : [300, 100, 300],
         requireInteraction: isCall ? true : false,
         data: {
-            url: data.click_action || data.url || '/',
+            url: isNotice ? (data.url && data.url.charAt(0) === '/' ? data.url : '/notices/' + orgSlug) : (data.click_action || data.url || '/'),
             type: data.type,
+            org_slug: orgSlug,
             call_id: data.call_id,
             caller_username: data.caller_username,
+            caller_id: data.caller_id,
             media: data.media
         },
-        tag: isCall ? 'nexfi-call' : (isMissedCall ? 'nexfi-missed-call' : (data.tag || 'nexfi-push')),
+        // Unique tag per notice so several notices stack in the tray instead of replacing each other
+        tag: isCall ? 'nexfi-call' : (isMissedCall ? 'nexfi-missed-call' : (isNotice ? ('notice-' + orgSlug + '-' + (data.notice_id || Date.now())) : (data.tag || ('nexfi-' + (data.type || 'push') + '-' + Date.now())))),
         renotify: true,
         silent: false,
-        sound: isCall ? '/call-ton.mp3' : '/notification.mp3', // Try to play custom sound
+        timestamp: Date.now(),
         actions: isCall ? [
-            { action: 'accept', title: '✅ Join Call', icon: '/favicon.png' },
-            { action: 'decline', title: '❌ Decline', icon: '/favicon.png' }
+            { action: 'accept', title: 'Join Call', icon: '/favicon.png' },
+            { action: 'decline', title: 'Decline', icon: '/favicon.png' }
         ] : []
     };
 
-    // For calls, play ringtone continuously
     if (isCall) {
-        // Store call info for ringtone management
         self.currentCallId = data.call_id;
-
-        // Broadcast to all clients to play ringtone
         event.waitUntil(
             self.clients.matchAll({ includeUncontrolled: true, type: 'window' }).then(clients => {
                 clients.forEach(client => {
-                    client.postMessage({
-                        type: 'PLAY_RINGTONE',
-                        callId: data.call_id
-                    });
+                    client.postMessage({ type: 'PLAY_RINGTONE', callId: data.call_id });
                 });
             })
         );
     }
 
-    // Phoenix-style: heads-up banner over whatever is open, then auto-dismiss ~3s.
-    // Calls stay until answered (requireInteraction), so don't auto-close those.
-    const closeAfterMs = isCall || isMissedCall ? null : 3200;
-
+    // IMPORTANT: leave the notification in the tray / notification centre until the user
+    // dismisses it (never auto-close), so phones and computers keep every notice.
     event.waitUntil(
-        self.registration.showNotification(data.title || 'NexFi', options).then(() => {
-            if (closeAfterMs) {
-                return new Promise(resolve => {
-                    setTimeout(() => {
-                        self.registration.getNotifications().then(ns => ns.forEach(n => n.close()));
-                        resolve();
-                    }, closeAfterMs);
-                });
-            }
-        })
+        self.registration.showNotification(data.title || 'NexFi', options)
     );
 });
 

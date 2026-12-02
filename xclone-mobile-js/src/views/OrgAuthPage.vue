@@ -182,6 +182,7 @@
             <!-- Footer -->
             <div class="auth-footer-note">
               <p>Protected by <strong>{{ org?.name || 'Notice Board' }}</strong> Institutional Security</p>
+              <p class="powered-by-nexfi">Powered by <strong>NexFi</strong></p>
             </div>
           </template>
 
@@ -300,6 +301,7 @@ export default {
         if (res.data.success) {
           localStorage.setItem('userId', res.data.user_id);
           localStorage.setItem('username', res.data.username);
+          localStorage.setItem('nexfiMember', res.data.nexfi_member === false ? '0' : '1');
           
           const toast = await toastController.create({
             message: `Welcome to ${this.org?.name || 'Notice Board'}!`,
@@ -331,11 +333,14 @@ export default {
           email: this.registerForm.email,
           first_name: this.registerForm.first_name,
           last_name: this.registerForm.last_name,
-          password: this.registerForm.password
+          password: this.registerForm.password,
+          source: 'noticeboard'
         });
         if (res.data.success) {
           localStorage.setItem('userId', res.data.user_id);
           localStorage.setItem('username', res.data.username);
+          // Notice Board accounts are not NexFi social members until they opt in
+          localStorage.setItem('nexfiMember', '0');
 
           // Auto-join board
           try {
@@ -374,6 +379,15 @@ export default {
 </script>
 
 <style scoped>
+.powered-by-nexfi {
+  margin-top: 6px !important;
+  font-size: 12px;
+  color: #6b7280;
+  letter-spacing: 0.3px;
+}
+.powered-by-nexfi strong {
+  color: #1208a1;
+}
 .org-auth-content {
   --background: #f4f5f7;
   font-family: Tahoma, 'Segoe UI', Geneva, Verdana, sans-serif !important;

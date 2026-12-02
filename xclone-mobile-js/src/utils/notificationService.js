@@ -265,7 +265,7 @@ class NotificationService {
                     let swRegistration = null;
                     if ('serviceWorker' in navigator) {
                         try {
-                            swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+                            swRegistration = await navigator.serviceWorker.register('/sw.js', {
                                 scope: '/'
                             });
                             console.log('✅ Firebase Messaging SW registered:', swRegistration.scope);

@@ -21,6 +21,7 @@ import OrgAuthPage from '../views/OrgAuthPage.vue';
 import TalkRoomView from '../views/TalkRoomView.vue';
 import NexRoomsPage from '../views/NexRoomsPage.vue';
 import NexRoomsAuthPage from '../views/NexRoomsAuthPage.vue';
+import JoinNexFiPage from '../views/JoinNexFiPage.vue';
 
 const standaloneOrg = (import.meta.env.VITE_STANDALONE_ORG || '').trim() || null;
 const standaloneApp = (import.meta.env.VITE_STANDALONE_APP || '').trim().toLowerCase();
@@ -37,6 +38,14 @@ export const isRoomsStandalone = () => {
 function isStandaloneMode() {
   if (typeof window === 'undefined') return false;
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+// On localhost (dev) never lock navigation to one app: an installed PWA window for
+// localhost would otherwise hijack /login and redirect to the notice board.
+function isLocalDev() {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
 }
 
 // The installed "Bugema Notice" app only serves the Bugema noticeboard
@@ -60,6 +69,11 @@ const routes = [
     path: '/register',
     component: RegisterPage,
     meta: { requiresAuth: false }
+  },
+  {
+    path: '/join-nexfi',
+    component: JoinNexFiPage,
+    meta: { requiresAuth: true, allowNonMember: true }
   },
   {
     path: '/notices/:slug/login',
@@ -209,11 +223,12 @@ router.beforeEach((to, from, next) => {
     if (!isAllowed) {
       return next('/rooms');
     }
-  } else if (standaloneOrg || isStandaloneMode()) {
+  } else if (standaloneOrg || (isStandaloneMode() && !isLocalDev())) {
     // In standalone mode, only allow the org notice board and its login/register pages
     // plus standalone meeting rooms (shared talk links must open anywhere).
+    // '/login' and '/register' are always reachable so users can sign in directly.
     const org = noticeSlug();
-    const allowedPrefixes = [`/notices/${org}`, `/tabs/notices/${org}`, '/talk/', '/rooms'];
+    const allowedPrefixes = [`/notices/${org}`, `/tabs/notices/${org}`, '/talk/', '/rooms', '/login', '/register'];
     const isAllowed = allowedPrefixes.some(p => to.path.startsWith(p));
     if (!isAllowed) {
       return next(`/notices/${org}`);
@@ -226,6 +241,15 @@ router.beforeEach((to, from, next) => {
   if (requiresAuth && !userId) {
     console.log('🔒 Auth required, redirecting to login');
     next('/login');
+  } else if (
+    requiresAuth && userId &&
+    localStorage.getItem('nexfiMember') === '0' &&
+    !to.matched.some(record => record.meta.allowNonMember) &&
+    !standaloneOrg && !isRoomsStandalone() &&
+    !(isStandaloneMode() && !isLocalDev())
+  ) {
+    // Notice Board-only account trying to use the NexFi social app → simple opt-in
+    next('/join-nexfi');
   } else if ((to.path === '/login' || to.path === '/register') && userId) {
     console.log('✅ Already logged in, redirecting to feed');
     next('/tabs/feed');

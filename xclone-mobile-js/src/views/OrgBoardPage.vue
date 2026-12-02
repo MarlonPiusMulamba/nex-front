@@ -932,6 +932,11 @@
           </div>
         </div>
       </Teleport>
+
+      <div class="powered-by-nexfi-footer">
+        <img src="/logo.png" alt="NexFi" class="pbn-logo" />
+        <span>Powered by <strong>NexFi</strong></span>
+      </div>
     </ion-content>
 
     <!-- Fixed notice post button — teleported to body so it's never clipped by ion-page -->
@@ -2979,6 +2984,25 @@ export default {
 </script>
 
 <style scoped>
+.powered-by-nexfi-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 16px 90px;
+  font-size: 12px;
+  color: #6b7280;
+  letter-spacing: 0.3px;
+}
+.powered-by-nexfi-footer .pbn-logo {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.powered-by-nexfi-footer strong {
+  color: #1208a1;
+}
 /* ─── Toolbar ─────────────────────────────────────────────── */
 .glass-toolbar {
   --background: transparent;
