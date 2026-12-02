@@ -626,15 +626,27 @@
                   </div>
 
                   <div class="footer-right-actions">
-                    <!-- 🖼️ Export Institutional Flyer Button -->
-                    <button 
-                      class="export-flyer-btn"
-                      @click="exportNoticeFlyer(notice)"
-                      title="Download high-resolution official institutional flyer image"
-                    >
-                      <ion-icon :icon="downloadOutline" class="flyer-btn-icon"></ion-icon>
-                      <span class="flyer-btn-text">Flyer</span>
-                    </button>
+                    <!-- 👍👎 Like / Dislike Reaction Pills -->
+                    <div class="notice-reaction-group">
+                      <button
+                        class="notice-react-btn notice-react-btn--like"
+                        :class="{ 'notice-react-btn--active-like': notice.user_reaction === 'like' }"
+                        @click="reactToNotice(notice, 'like')"
+                        title="Like this notice"
+                      >
+                        <ion-icon :icon="notice.user_reaction === 'like' ? thumbsUp : thumbsUpOutline" class="react-btn-icon"></ion-icon>
+                        <span class="react-btn-count">{{ notice.likes_count || 0 }}</span>
+                      </button>
+                      <button
+                        class="notice-react-btn notice-react-btn--dislike"
+                        :class="{ 'notice-react-btn--active-dislike': notice.user_reaction === 'dislike' }"
+                        @click="reactToNotice(notice, 'dislike')"
+                        title="Dislike this notice"
+                      >
+                        <ion-icon :icon="notice.user_reaction === 'dislike' ? thumbsDown : thumbsDownOutline" class="react-btn-icon"></ion-icon>
+                        <span class="react-btn-count">{{ notice.dislikes_count || 0 }}</span>
+                      </button>
+                    </div>
 
                     <!-- 🔗 Share Notice Button -->
                     <button 
@@ -643,7 +655,6 @@
                       title="Share announcement via WhatsApp, Telegram, or Copy Link"
                     >
                       <ion-icon :icon="shareSocialOutline" class="share-btn-icon"></ion-icon>
-                      <span class="share-btn-text">Share</span>
                     </button>
 
                     <!-- 🗓️ Add to Calendar Button (Events, Academic, Urgent, or all notices) -->
@@ -653,7 +664,6 @@
                       title="Add announcement to Google Calendar or download iCal (.ics)"
                     >
                       <ion-icon :icon="calendarOutline" class="cal-btn-icon"></ion-icon>
-                      <span class="cal-btn-text">Add to Cal</span>
                     </button>
 
                     <!-- 🔊 Text-to-Speech Audio Reader Button -->
@@ -664,7 +674,6 @@
                       :title="speakingNoticeId === notice.id ? 'Stop reading' : `Listen to announcement in ${i18nState.lang === 'fr' ? 'French' : i18nState.lang === 'sw' ? 'Swahili' : 'English'}`"
                     >
                       <ion-icon :icon="speakingNoticeId === notice.id ? volumeHigh : volumeMediumOutline" class="audio-btn-icon"></ion-icon>
-                      <span class="audio-btn-text">{{ speakingNoticeId === notice.id ? 'Reading...' : 'Listen' }}</span>
                       <span v-if="speakingNoticeId === notice.id" class="audio-wave-dot"></span>
                     </button>
 
@@ -993,7 +1002,8 @@ import {
   arrowUpOutline, closeOutline, refresh, cloudOfflineOutline,
   volumeHigh, volumeMediumOutline, shareSocialOutline, downloadOutline,
   ellipsisVertical, notificationsCircleOutline, refreshOutline, phonePortraitOutline, close,
-  eyeOutline, cloudDownloadOutline, imageOutline
+  eyeOutline, cloudDownloadOutline, imageOutline,
+  thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline
 } from 'ionicons/icons';
 import api from '@/utils/api.js';
 import config from '@/config';
@@ -1030,6 +1040,7 @@ export default {
       volumeHigh, volumeMediumOutline, shareSocialOutline, downloadOutline,
       ellipsisVertical, notificationsCircleOutline, refreshOutline, phonePortraitOutline, close,
       eyeOutline, cloudDownloadOutline, imageOutline,
+      thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline,
       showHeaderActionSheet: false,
       notificationPermission: 'default',
       dismissedTicker: false,
@@ -2035,6 +2046,87 @@ export default {
       updateInList(this.notices);
       updateInList(this.pendingNotices);
     },
+    getVisitorId() {
+      let did = localStorage.getItem('notice_device_id') || localStorage.getItem('notice_visitor_id');
+      if (!did && typeof document !== 'undefined') {
+        const m = document.cookie.match(/(?:^|;\s*)notice_device_id=([^;]+)/);
+        if (m) did = decodeURIComponent(m[1]);
+      }
+      if (!did) {
+        did = 'dev_' + Math.random().toString(36).slice(2, 11) + Date.now().toString(36);
+      }
+      try {
+        localStorage.setItem('notice_device_id', did);
+        localStorage.setItem('notice_visitor_id', did);
+        if (typeof document !== 'undefined') {
+          document.cookie = `notice_device_id=${encodeURIComponent(did)}; max-age=315360000; path=/; SameSite=Lax`;
+        }
+      } catch (_) {}
+      return did;
+    },
+    handleSocketNoticeReaction(payload) {
+      if (!payload || !payload.notice_id) return;
+      const syncList = (list) => {
+        const item = list.find(n => String(n.id) === String(payload.notice_id));
+        if (item) {
+          item.likes_count = payload.likes_count;
+          item.dislikes_count = payload.dislikes_count;
+        }
+      };
+      syncList(this.allNotices);
+      syncList(this.notices);
+      syncList(this.pendingNotices);
+    },
+    async reactToNotice(notice, reaction) {
+      if (!notice || !notice.id || notice._reacting) return;
+      notice._reacting = true;
+      const prevReaction = notice.user_reaction || null;
+      const prevLikes = Number(notice.likes_count || 0);
+      const prevDislikes = Number(notice.dislikes_count || 0);
+
+      // Optimistic toggle
+      if (prevReaction === reaction) {
+        notice.user_reaction = null;
+        if (reaction === 'like') notice.likes_count = Math.max(0, prevLikes - 1);
+        else notice.dislikes_count = Math.max(0, prevDislikes - 1);
+      } else {
+        if (prevReaction === 'like') notice.likes_count = Math.max(0, prevLikes - 1);
+        if (prevReaction === 'dislike') notice.dislikes_count = Math.max(0, prevDislikes - 1);
+        notice.user_reaction = reaction;
+        if (reaction === 'like') notice.likes_count = Number(notice.likes_count || 0) + 1;
+        else notice.dislikes_count = Number(notice.dislikes_count || 0) + 1;
+      }
+
+      try {
+        const res = await api.post(`/api/boards/notices/${notice.id}/react`, {
+          reaction,
+          device_id: this.getVisitorId(),
+          visitor_id: this.getVisitorId()
+        });
+        if (res.data && res.data.success) {
+          notice.likes_count = res.data.likes_count;
+          notice.dislikes_count = res.data.dislikes_count;
+          notice.user_reaction = res.data.user_reaction;
+          if (this.org?.slug) {
+            saveBoardOffline(this.org.slug, {
+              org: this.org,
+              membership: this.membership,
+              locked: this.locked,
+              notices: this.allNotices,
+              departments: this.departments
+            });
+          }
+        }
+      } catch (err) {
+        // Revert optimistic update on failure
+        notice.user_reaction = prevReaction;
+        notice.likes_count = prevLikes;
+        notice.dislikes_count = prevDislikes;
+        console.warn('Notice reaction failed:', err);
+      } finally {
+        notice._reacting = false;
+      }
+    },
     canEditNotice(notice) {
       if (!notice) return false;
       if (this.isAdmin) return true;
@@ -2059,7 +2151,7 @@ export default {
       if (this.locked || !this.org) return;
       try {
         const res = await api.get(`/api/boards/${this.org.slug}/notices`, {
-          params: { user_id: this.userId, category: null, dept_id: null }
+          params: { user_id: this.userId, visitor_id: this.getVisitorId(), category: null, dept_id: null }
         });
         if (res.data.success) {
           this.notices = res.data.notices || [];
@@ -2355,7 +2447,11 @@ export default {
       this.lastVisitTimestamp = savedLastVisit ? Number(savedLastVisit) : null;
       try {
         const res = await api.get(`/api/boards/${slug}`, {
-          params: { user_id: this.userId }
+          params: {
+            user_id: this.userId,
+            visitor_id: this.getVisitorId(),
+            device_id: this.getVisitorId()
+          }
         });
         if (res.data.success) {
           this.org = res.data.org;
@@ -2495,6 +2591,7 @@ export default {
         const res = await api.get(`/api/boards/${this.org.slug}/notices`, {
           params: { 
             user_id: this.userId,
+            visitor_id: this.getVisitorId(),
             category: null,  // fetch all categories; client-side filter handles it
             dept_id: null     // fetch all depts; client-side filter handles it
           }
@@ -2870,7 +2967,7 @@ export default {
       if (this.locked || !this.org) return;
       try {
         const res = await api.get(`/api/boards/${this.org.slug}/notices`, {
-          params: { user_id: this.userId, category: null, dept_id: null }
+          params: { user_id: this.userId, visitor_id: this.getVisitorId(), category: null, dept_id: null }
         });
         if (res.data.success && Array.isArray(res.data.notices)) {
           const freshNotices = res.data.notices;
@@ -2908,6 +3005,7 @@ export default {
       socket.on('notice:delete', this.handleSocketNoticeDelete);
       socket.on('notice:pin', this.handleSocketNoticePin);
       socket.on('notice:update', this.handleSocketNoticeUpdate);
+      socket.on('notice:reaction', this.handleSocketNoticeReaction);
     }
   },
   ionViewWillEnter() {
@@ -2977,6 +3075,7 @@ export default {
       socket.off('notice:delete', this.handleSocketNoticeDelete);
       socket.off('notice:pin', this.handleSocketNoticePin);
       socket.off('notice:update', this.handleSocketNoticeUpdate);
+      socket.off('notice:reaction', this.handleSocketNoticeReaction);
     }
     this.restoreFaviconAndTitle();
   }
@@ -6094,15 +6193,13 @@ export default {
 }
 
 .mobile-dept-select-box {
-  --background: rgba(18, 8, 161, 0.08);
-  --border-radius: 12px;
-  --padding-start: 8px;
-  --padding-end: 8px;
-  font-size: 0.78rem;
+  --background: transparent;
+  --padding-start: 6px;
+  --padding-end: 6px;
+  font-size: 0.8rem;
   font-weight: 700;
   color: #1208a1;
-  border: 1px solid rgba(18, 8, 161, 0.3);
-  border-radius: 12px;
+  border: none;
   max-width: 110px;
   height: 40px;
 }
@@ -6150,146 +6247,169 @@ body.dark .notice-detail-content {
   color: #f3f4f6 !important;
 }
 
-/* 🖼️ Export Institutional Flyer Button */
-.export-flyer-btn {
+/* 👍👎 Like / Dislike Notice Reactions (clean icon + count, no box/border) */
+.notice-reaction-group {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 18px;
-  border: 1.5px solid rgba(18, 8, 161, 0.4);
-  background: rgba(18, 8, 161, 0.08);
-  color: #1208a1;
-  font-size: 0.8rem;
-  font-weight: 750;
+  gap: 10px;
+  margin-right: 4px;
+}
+
+.notice-react-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  color: #6b7280;
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.15s ease, color 0.15s ease;
   outline: none;
   white-space: nowrap;
 }
 
-.export-flyer-btn:hover {
-  background: rgba(18, 8, 161, 0.2);
-  border-color: #1208a1;
+.notice-react-btn:hover {
   transform: translateY(-1px);
+  color: #374151;
 }
 
-.flyer-btn-icon {
-  font-size: 0.95rem;
+.notice-react-btn--like:hover,
+.notice-react-btn--active-like {
+  background: transparent;
+  color: #059669;
 }
 
-body.dark .export-flyer-btn, html.dark .export-flyer-btn, .dark .export-flyer-btn { background: rgba(255, 215, 0, 0.12) !important; color: #ffd700 !important; border-color: rgba(255, 215, 0, 0.35) !important; }
+.notice-react-btn--dislike:hover,
+.notice-react-btn--active-dislike {
+  background: transparent;
+  color: #dc2626;
+}
 
-/* 🔗 One-Click Share Notice Button */
+.react-btn-icon {
+  font-size: 1.05rem;
+}
+
+.react-btn-count {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+body.dark .notice-react-btn, html.dark .notice-react-btn, .dark .notice-react-btn {
+  background: transparent !important;
+  color: #9ca3af !important;
+  border: none !important;
+}
+body.dark .notice-react-btn--active-like, html.dark .notice-react-btn--active-like, .dark .notice-react-btn--active-like {
+  background: transparent !important;
+  color: #34d399 !important;
+}
+body.dark .notice-react-btn--active-dislike, html.dark .notice-react-btn--active-dislike, .dark .notice-react-btn--active-dislike {
+  background: transparent !important;
+  color: #f87171 !important;
+}
+
+/* 🔗 One-Click Share Notice Button (icon only, no background/border) */
 .share-notice-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 18px;
-  border: 1.5px solid rgba(16, 185, 129, 0.4);
-  background: rgba(16, 185, 129, 0.08);
-  color: #059669;
-  font-size: 0.8rem;
-  font-weight: 750;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: #6b7280;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.15s ease, color 0.15s ease;
   outline: none;
-  white-space: nowrap;
 }
 
 .share-notice-btn:hover {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: #10b981;
+  background: transparent;
+  color: #059669;
   transform: translateY(-1px);
 }
 
 .share-btn-icon {
-  font-size: 0.95rem;
+  font-size: 1.15rem;
 }
 
 body.dark .share-notice-btn {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-  border-color: rgba(52, 211, 153, 0.4);
+  background: transparent;
+  color: #9ca3af;
+  border: none;
 }
 
-/* 🗓️ Add to Calendar Button */
+/* 🗓️ Add to Calendar Button (icon only, no background/border) */
 .add-calendar-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 18px;
-  border: 1.5px solid rgba(18, 8, 161, 0.4);
-  background: rgba(18, 8, 161, 0.08);
-  color: #1208a1;
-  font-size: 0.8rem;
-  font-weight: 750;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: #6b7280;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.15s ease, color 0.15s ease;
   outline: none;
-  white-space: nowrap;
 }
 
 .add-calendar-btn:hover {
-  background: rgba(18, 8, 161, 0.18);
-  border-color: #1208a1;
+  background: transparent;
+  color: #1208a1;
   transform: translateY(-1px);
 }
 
 .cal-btn-icon {
-  font-size: 0.95rem;
+  font-size: 1.15rem;
 }
 
-body.dark .add-calendar-btn, html.dark .add-calendar-btn, .dark .add-calendar-btn { background: rgba(255, 215, 0, 0.12) !important; color: #ffd700 !important; border-color: rgba(255, 215, 0, 0.35) !important; }
+body.dark .add-calendar-btn, html.dark .add-calendar-btn, .dark .add-calendar-btn {
+  background: transparent !important;
+  color: #9ca3af !important;
+  border: none !important;
+}
 
-/* 🔊 Text-to-Speech Audio Reader Button */
+/* 🔊 Text-to-Speech Audio Reader Button (icon only, no background/border) */
 .footer-right-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-left: auto;
 }
 
 .audio-reader-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 18px;
-  border: 1.5px solid rgba(18, 8, 161, 0.4);
-  background: rgba(18, 8, 161, 0.08);
-  color: #1208a1;
-  font-size: 0.8rem;
-  font-weight: 750;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: #6b7280;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.15s ease, color 0.15s ease;
   outline: none;
 }
 
 .audio-reader-btn:hover {
-  background: rgba(18, 8, 161, 0.2);
-  border-color: #1208a1;
+  background: transparent;
+  color: #1208a1;
   transform: translateY(-1px);
 }
 
 .audio-reader-btn--active {
-  background: #1208a1 !important;
-  color: #000000 !important;
-  border-color: transparent !important;
-  box-shadow: 0 3px 12px rgba(18, 8, 161, 0.4) !important;
-  animation: audioPulse 1.5s infinite ease-in-out;
-}
-
-@keyframes audioPulse {
-  0% { box-shadow: 0 0 0 0 rgba(18, 8, 161, 0.6); }
-  70% { box-shadow: 0 0 0 8px rgba(18, 8, 161, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(18, 8, 161, 0); }
+  background: transparent !important;
+  color: #1208a1 !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .audio-btn-icon {
-  font-size: 1rem;
+  font-size: 1.15rem;
 }
 
 .audio-wave-dot {
@@ -6452,30 +6572,35 @@ body.dark .ticker-text {
 
 /* 📱 Responsive Mobile Action Buttons: Hide text labels on small screens, show icons only */
 @media (max-width: 767px) {
-  .flyer-btn-text,
   .share-btn-text,
   .cal-btn-text,
   .audio-btn-text {
     display: none !important;
   }
 
-  .export-flyer-btn,
+  .notice-react-btn {
+    padding: 4px 2px !important;
+    height: auto !important;
+    border-radius: 0 !important;
+  }
+
   .share-notice-btn,
   .add-calendar-btn,
   .audio-reader-btn {
-    padding: 6px 9px !important;
-    border-radius: 50% !important;
-    width: 34px !important;
-    height: 34px !important;
-    min-width: 34px !important;
+    padding: 4px !important;
+    border: none !important;
+    background: transparent !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
     justify-content: center !important;
   }
 
-  .flyer-btn-icon,
+  .react-btn-icon,
   .share-btn-icon,
   .cal-btn-icon,
   .audio-btn-icon {
-    font-size: 1.15rem !important;
+    font-size: 1.05rem !important;
     margin: 0 !important;
   }
 
@@ -6742,38 +6867,37 @@ html.dark .attach-filename,
   color: #f3f4f6 !important;
 }
 
-/* Notice Card Action Buttons */
-body.dark .export-flyer-btn,
-html.dark .export-flyer-btn,
-.dark .export-flyer-btn {
-  background: rgba(255, 215, 0, 0.1) !important;
-  color: #ffd700 !important;
-  border-color: rgba(255, 215, 0, 0.3) !important;
-}
-
+/* Notice Card Action Buttons (icon only in dark mode too) */
 body.dark .add-calendar-btn,
 html.dark .add-calendar-btn,
 .dark .add-calendar-btn {
-  background: rgba(255, 215, 0, 0.1) !important;
-  color: #ffd700 !important;
-  border-color: rgba(255, 215, 0, 0.3) !important;
+  background: transparent !important;
+  color: #9ca3af !important;
+  border: none !important;
 }
 
 body.dark .audio-reader-btn,
 html.dark .audio-reader-btn,
 .dark .audio-reader-btn {
-  background: rgba(255, 215, 0, 0.1) !important;
+  background: transparent !important;
+  color: #9ca3af !important;
+  border: none !important;
+}
+
+body.dark .audio-reader-btn--active,
+html.dark .audio-reader-btn--active,
+.dark .audio-reader-btn--active {
   color: #ffd700 !important;
-  border-color: rgba(255, 215, 0, 0.3) !important;
 }
 
 /* Mobile Department dropdown & Bottom Nav */
 body.dark .mobile-dept-select-box,
 html.dark .mobile-dept-select-box,
 .dark .mobile-dept-select-box {
-  background: rgba(255, 215, 0, 0.08) !important;
+  --background: transparent !important;
+  background: transparent !important;
   color: #ffd700 !important;
-  border-color: rgba(255, 215, 0, 0.35) !important;
+  border: none !important;
 }
 
 body.dark .mobile-nav-btn--active,

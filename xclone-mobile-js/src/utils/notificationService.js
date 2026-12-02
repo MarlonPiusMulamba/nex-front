@@ -538,23 +538,55 @@ class NotificationService {
     }
 
 
+    getAppScope() {
+        if (typeof window === 'undefined') return 'nexfi';
+        const path = (window.location.pathname || '').toLowerCase();
+        const host = (window.location.hostname || '').toLowerCase();
+        const standaloneOrg = (import.meta.env.VITE_STANDALONE_ORG || '').trim();
+        const standaloneApp = (import.meta.env.VITE_STANDALONE_APP || '').trim().toLowerCase();
+        if (
+            standaloneOrg ||
+            path.startsWith('/notices') ||
+            path.startsWith('/tabs/notices') ||
+            host.includes('notices.') ||
+            host.includes('ssp.bugema')
+        ) {
+            return 'noticeboard';
+        }
+        if (
+            standaloneApp === 'rooms' ||
+            import.meta.env.VITE_STANDALONE_ROOMS === 'true' ||
+            path.startsWith('/rooms') ||
+            path.startsWith('/talk/') ||
+            host.startsWith('rooms.') ||
+            host.includes('nexrooms') ||
+            (window.location.search || '').includes('app=rooms')
+        ) {
+            return 'nexrooms';
+        }
+        return 'nexfi';
+    }
+
     async registerToken(token, deviceType, prefDeptId) {
         try {
-            if (!token || !String(token).strip() || String(token).strip().startsWith('{')) return;
+            if (!token || !String(token).trim() || String(token).trim().startsWith('{')) return;
+            const cleanToken = String(token).trim();
             const apiUrl = config.api?.baseURL || config.baseURL;
             const currentPref = prefDeptId !== undefined ? prefDeptId : (localStorage.getItem('pref_dept_bugema') || null);
             const rawUid = this.userId || localStorage.getItem('userId');
             // null = anonymous install: backend keeps the token for open-board
             // broadcasts only (DMs/calls can never match it).
             const cleanUid = (rawUid && String(rawUid) !== '0' && String(rawUid) !== 'null' && String(rawUid) !== 'undefined') ? Number(rawUid) : null;
-            try { localStorage.setItem('fcm_token', String(token).strip()); } catch (_) {}
+            const appScope = this.getAppScope();
+            try { localStorage.setItem('fcm_token', cleanToken); } catch (_) {}
             await axios.post(`${apiUrl}/api/notifications/register-token`, {
                 user_id: cleanUid,
-                token: token,
+                token: cleanToken,
                 device_type: deviceType,
-                pref_dept_id: currentPref ? Number(currentPref) : null
+                pref_dept_id: currentPref ? Number(currentPref) : null,
+                app_scope: appScope
             });
-            console.log(`✓ ${deviceType} notification token registered (user_id: ${cleanUid}, pref_dept_id: ${currentPref})`);
+            console.log(`✓ ${deviceType} notification token registered (user_id: ${cleanUid}, pref_dept_id: ${currentPref}, app_scope: ${appScope})`);
         } catch (error) {
             console.error('Error registering notification token:', error);
         }
