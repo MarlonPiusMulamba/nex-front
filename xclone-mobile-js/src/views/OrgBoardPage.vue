@@ -30,14 +30,6 @@
           </div>
 
           <div class="header-card-end">
-            <!-- Language & Theme Settings (Desktop/Tablet) -->
-            <button
-              class="header-settings-btn desktop-header-settings"
-              @click="showSettingsModal = true"
-              title="Language & Theme"
-            >
-              <ion-icon :icon="globeOutline" class="header-settings-icon"></ion-icon>
-            </button>
             <!-- Profile Avatar Icon -->
             <button 
               v-if="userId" 
@@ -384,14 +376,15 @@
                     <ion-icon v-else :icon="businessOutline"></ion-icon>
                   </div>
                   <span class="dept-nav-label">{{ dept.name }}</span>
-                  <span
-                    class="pref-pin-badge"
-                    :class="{ 'pref-pin-badge--active': Number(preferredDeptId) === Number(dept.id) }"
+                  <button
+                    type="button"
+                    class="pref-pin-icon-btn"
+                    :class="{ 'pref-pin-icon-btn--active': Number(preferredDeptId) === Number(dept.id) }"
                     @click.stop="togglePreferredDept(dept.id)"
-                    :title="Number(preferredDeptId) === Number(dept.id) ? 'Click to unpin default department' : 'Set as default department on this device'"
+                    :title="Number(preferredDeptId) === Number(dept.id) ? 'Default department pinned (click to unpin)' : 'Pin as default department on this device'"
                   >
-                    {{ Number(preferredDeptId) === Number(dept.id) ? '📌 Saved' : '📌 Pin' }}
-                  </span>
+                    <ion-icon :icon="pushOutline"></ion-icon>
+                  </button>
                   <span class="dept-nav-count" v-if="canPost">{{ noticesPerDept[dept.id] || 0 }}</span>
                 </button>
               </nav>
@@ -706,9 +699,37 @@
           </main>
 
           <!-- ═══════════════════════════════════════════════════
-               RIGHT SIDEBAR — High Impact Widgets
+               RIGHT SIDEBAR — Search, Categories & Bulletins
           ════════════════════════════════════════════════════ -->
           <aside class="widgets-col">
+
+            <!-- 🏛️ X-Style Institution Brand Header (Desktop Left Sidebar Top) -->
+            <div class="desktop-sidebar-brand">
+              <img :src="org?.logo_url || '/bugema-logo.png'" class="dsb-logo" @error="e => e.target.src = '/bugema-logo.png'" />
+              <div class="dsb-text">
+                <span class="dsb-name">{{ org?.name || 'Bugema University' }}</span>
+                <span class="dsb-sub">Digital Notice Board</span>
+              </div>
+              <div class="dsb-actions" v-if="userId || isAdmin">
+                <button v-if="userId" class="dsb-icon-btn" @click="showProfilePanel = true" title="My Profile">
+                  <ion-icon :icon="personOutline"></ion-icon>
+                </button>
+                <button v-if="isAdmin" class="dsb-icon-btn" @click="showAdminPanel = true" title="Admin Settings">
+                  <ion-icon :icon="settingsOutline"></ion-icon>
+                </button>
+              </div>
+            </div>
+
+            <!-- 🔍 Search (Desktop Left Sidebar) -->
+            <div class="widget widget--search-filter">
+              <div class="desktop-search-wrap">
+                <ion-searchbar
+                  v-model="searchQuery"
+                  placeholder="Search notices…"
+                  class="notice-searchbar"
+                ></ion-searchbar>
+              </div>
+            </div>
 
             <!-- 🚨 URGENT NOTICES CALL TO ACTION WIDGET (Max 3) -->
             <div class="widget widget--urgent-cta" v-if="urgentNotices.length > 0">
@@ -770,16 +791,16 @@
               </div>
             </div>
 
-            <!-- 🕐 RECENT NOTICES WIDGET (Top 5 Bulletins) -->
+            <!-- 🕐 RECENT NOTICES WIDGET (Top 3 Bulletins) -->
             <div class="widget widget--recent">
               <div class="widget-header">
                 <ion-icon :icon="timeOutline"></ion-icon>
                 <span>Recent Bulletins</span>
-                <span class="widget-count" v-if="recentNotices.length > 0">{{ Math.min(5, recentNotices.length) }}</span>
+                <span class="widget-count" v-if="recentNotices.length > 0">{{ Math.min(3, recentNotices.length) }}</span>
               </div>
               <div class="widget-body">
                 <div
-                  v-for="n in recentNotices.slice(0, 5)"
+                  v-for="n in recentNotices.slice(0, 3)"
                   :key="'rec-' + n.id"
                   class="widget-notice-item"
                   @click="scrollToNotice(n.id)"
@@ -797,6 +818,67 @@
                 <div v-if="recentNotices.length === 0" class="widget-empty">
                   No recent notices published yet.
                 </div>
+              </div>
+            </div>
+
+            <!-- ⚙️ Settings & Sign Out -->
+            <div class="widget widget--actions">
+              <button type="button" class="sidebar-action-row" @click="showSettingsModal = true">
+                <ion-icon :icon="settingsOutline" class="sidebar-action-icon"></ion-icon>
+                <span>Settings &amp; Install App</span>
+                <ion-icon :icon="chevronForwardOutline" class="sidebar-action-arrow"></ion-icon>
+              </button>
+              <button v-if="userId" type="button" class="sidebar-action-row sidebar-action-row--danger" @click="signOut">
+                <ion-icon :icon="logInOutline" class="sidebar-action-icon" style="transform: rotate(180deg)"></ion-icon>
+                <span>Sign Out</span>
+                <ion-icon :icon="chevronForwardOutline" class="sidebar-action-arrow"></ion-icon>
+              </button>
+            </div>
+
+            <!-- 🖼️ Admin-Only Flyer / Advert Slideshow (3s auto-slide, max 4 images) -->
+            <div
+              v-if="boardSlides.length > 0 || isAdmin"
+              class="widget widget--slides"
+              @mouseenter="slidesPaused = true"
+              @mouseleave="slidesPaused = false"
+            >
+              <div class="slides-widget-header" v-if="isAdmin">
+                <span>Flyers &amp; Adverts</span>
+                <button type="button" class="slides-manage-btn" @click="openSlidesAdmin" title="Manage flyer slides">
+                  {{ boardSlides.length > 0 ? 'Manage' : '+ Add Slide' }}
+                </button>
+              </div>
+              <div
+                v-if="boardSlides.length > 0"
+                class="slides-viewport"
+                @click="openLightbox(boardSlides.map(s => resolveSlideUrl(s.image_url)), activeSlideIndex)"
+                title="Click to view full flyer"
+              >
+                <transition name="slide-fade" mode="out-in">
+                  <img
+                    :key="boardSlides[activeSlideIndex]?.id"
+                    :src="resolveSlideUrl(boardSlides[activeSlideIndex]?.image_url)"
+                    class="slide-hero-img"
+                  />
+                </transition>
+                <div v-if="boardSlides[activeSlideIndex]?.caption" class="slide-caption-bar">
+                  {{ boardSlides[activeSlideIndex].caption }}
+                </div>
+              </div>
+              <div v-if="boardSlides.length > 1" class="slides-dots-row">
+                <button
+                  v-for="(s, si) in boardSlides"
+                  :key="'dot-' + s.id"
+                  type="button"
+                  class="slide-dot-btn"
+                  :class="{ 'slide-dot-btn--active': si === activeSlideIndex }"
+                  @click.stop="activeSlideIndex = si"
+                  :aria-label="'Slide ' + (si + 1)"
+                ></button>
+              </div>
+              <div v-else-if="boardSlides.length === 0 && isAdmin" class="slides-admin-empty" @click="openSlidesAdmin">
+                <ion-icon :icon="imageOutline"></ion-icon>
+                <span>Post up to 4 flyer / advert slides here (Admin only)</span>
               </div>
             </div>
 
@@ -1161,6 +1243,10 @@ export default {
       showHeaderActionSheet: false,
       shareSheet: { show: false, title: '', orgName: '', shareText: '', tgText: '', url: '', canNative: false, copied: false },
       calendarSheet: { show: false, title: '', cleanBody: '', location: '', eventDate: null, endDate: null, googleUrl: '' },
+      boardSlides: [],
+      activeSlideIndex: 0,
+      slidesPaused: false,
+      _slideInterval: null,
       notificationPermission: 'default',
       dismissedTicker: false,
       lastVisitTimestamp: null,
@@ -2143,6 +2229,33 @@ export default {
       updateInList(this.notices);
       updateInList(this.pendingNotices);
     },
+    resolveSlideUrl(url) {
+      if (!url) return '';
+      return url.startsWith('/') ? `${this.API_URL}${url}` : url;
+    },
+    async fetchBoardSlides() {
+      if (!this.org?.slug) return;
+      try {
+        const res = await api.get(`/api/boards/${this.org.slug}/slides`);
+        if (res.data?.success) {
+          this.boardSlides = res.data.slides || [];
+          if (this.activeSlideIndex >= this.boardSlides.length) this.activeSlideIndex = 0;
+          this.startSlideTimer();
+        }
+      } catch (_) {}
+    },
+    startSlideTimer() {
+      if (this._slideInterval) clearInterval(this._slideInterval);
+      if (this.boardSlides.length <= 1) return;
+      this._slideInterval = setInterval(() => {
+        if (!this.slidesPaused && this.boardSlides.length > 1) {
+          this.activeSlideIndex = (this.activeSlideIndex + 1) % this.boardSlides.length;
+        }
+      }, 3000);
+    },
+    openSlidesAdmin() {
+      this.showAdminPanel = true;
+    },
     getVisitorId() {
       let did = localStorage.getItem('notice_device_id') || localStorage.getItem('notice_visitor_id');
       if (!did && typeof document !== 'undefined') {
@@ -2557,6 +2670,9 @@ export default {
           this.notices = res.data.notices || [];
           this.allNotices = res.data.notices || [];
           this.departments = res.data.departments || [];
+          this.boardSlides = Array.isArray(res.data.slides) ? res.data.slides : [];
+          this.activeSlideIndex = 0;
+          this.startSlideTimer();
           this.isOfflineMode = false;
           this.trackVisit();
 
@@ -3120,6 +3236,7 @@ export default {
       socket.on('notice:pin', this.handleSocketNoticePin);
       socket.on('notice:update', this.handleSocketNoticeUpdate);
       socket.on('notice:reaction', this.handleSocketNoticeReaction);
+      socket.on('board:slides_updated', this.fetchBoardSlides);
     }
   },
   ionViewWillEnter() {
@@ -3190,6 +3307,11 @@ export default {
       socket.off('notice:pin', this.handleSocketNoticePin);
       socket.off('notice:update', this.handleSocketNoticeUpdate);
       socket.off('notice:reaction', this.handleSocketNoticeReaction);
+      socket.off('board:slides_updated', this.fetchBoardSlides);
+    }
+    if (this._slideInterval) {
+      clearInterval(this._slideInterval);
+      this._slideInterval = null;
     }
     this.restoreFaviconAndTitle();
   }
@@ -3434,8 +3556,10 @@ export default {
 
 /* ─── Board Content ────────────────────────────────────────── */
 .board-content {
-  --background: var(--ion-background-color, #ffffff);
+  --background: #ffffff;
   --color: var(--ion-text-color, #111827);
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
 }
 
 /* ─── Loading ──────────────────────────────────────────────── */
@@ -3825,37 +3949,36 @@ export default {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 7px 14px;
-  border-radius: 20px;
-  border: 1.5px solid rgba(0,0,0,0.09);
-  background: #f7f7f7;
-  font-size: 0.8rem;
+  padding: 8px 6px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2.5px solid transparent;
+  background: transparent;
+  font-size: 0.82rem;
   font-weight: 600;
-  color: #555;
+  color: #6b7280;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.2s;
+  transition: color 0.18s ease, border-color 0.18s ease;
   outline: none;
   flex-shrink: 0;
 }
 
 .cat-pill .cat-icon {
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .cat-pill:hover {
-  border-color: rgba(18, 8, 161, 0.4);
   color: #1208a1;
-  background: rgba(18, 8, 161, 0.05);
+  background: transparent;
 }
 
 .cat-pill--active {
-  background: #1208a1;
-  color: #ffffff;
-  border-color: transparent;
+  background: transparent;
+  color: #1208a1;
+  border-bottom-color: #1208a1;
   font-weight: 800;
-  box-shadow: 0 3px 12px rgba(18, 8, 161, 0.3);
-  transform: translateY(-1px);
+  box-shadow: none;
 }
 
 .dept-selector {
@@ -3990,15 +4113,15 @@ export default {
 
 .notice-card {
   font-family: Tahoma, 'Segoe UI', Geneva, Verdana, sans-serif !important;
-  background: #ffffff !important;
+  background: transparent !important;
   color: var(--ion-text-color, #1a1a1a);
   border-radius: 16px;
   padding: 0;
-  margin-bottom: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  margin-bottom: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: none;
   overflow: hidden;
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: transform 0.2s, border-color 0.2s;
   animation: cardIn 0.35s ease both;
   animation-delay: var(--delay, 0ms);
 }
@@ -4059,8 +4182,9 @@ export default {
 .auth-pic {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
+  border-radius: 50%;
   object-fit: cover;
+  object-position: center;
   display: block;
   box-shadow: 0 2px 6px rgba(0,0,0,0.08);
 }
@@ -4068,8 +4192,8 @@ export default {
 .avatar-ring {
   position: absolute;
   inset: -2px;
-  border-radius: 14px;
-  border: 1.5px solid rgba(18, 8, 161, 0.3);
+  border-radius: 50%;
+  border: 1.5px solid rgba(18, 8, 161, 0.28);
   pointer-events: none;
 }
 
@@ -4276,9 +4400,9 @@ export default {
 /* ── Notice Media & Flyers (Full, sharp, no black bars) ─── */
 .notice-media-grid {
   margin: 10px 14px;
-  border-radius: 14px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: none;
   background: transparent;
   display: grid;
   gap: 3px;
@@ -4287,7 +4411,7 @@ export default {
 .notice-media-grid.nm-count-1 {
   grid-template-columns: 1fr;
   max-height: none;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  box-shadow: none;
 }
 
 .notice-media-grid.nm-count-1 .nm-cell {
@@ -4369,7 +4493,7 @@ export default {
 }
 
 body.dark .notice-media-grid, html.dark .notice-media-grid, .dark .notice-media-grid {
-  border-color: rgba(255, 255, 255, 0.12);
+  border: none;
 }
 body.dark .nm-cell, html.dark .nm-cell, .dark .nm-cell {
   background: #1e2430;
@@ -4959,8 +5083,8 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
   max-width: 275px;
   flex-shrink: 0;
   padding: 16px 12px;
-  border-right: 1px solid var(--ion-border-color, rgba(0,0,0,0.08));
-  background: var(--ion-background-color, #ffffff);
+  border-right: none;
+  background: transparent;
   box-sizing: border-box;
   flex-direction: column;
   gap: 12px;
@@ -5078,7 +5202,8 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 7px;
+  object-position: center;
+  border-radius: 50%;
 }
 .dept-group-logo {
   width: 100%;
@@ -5195,11 +5320,12 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
 
 /* Widget card */
 .widget {
-  background: #fff;
+  background: transparent;
   border-radius: 16px;
-  border: 1px solid rgba(0,0,0,0.06);
-  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  border: 1px solid rgba(0,0,0,0.08);
+  box-shadow: none;
   overflow: hidden;
+  flex-shrink: 0;
 }
 .widget-header {
   display: flex;
@@ -5393,6 +5519,7 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
   height: 28px;
   border-radius: 50%;
   object-fit: cover;
+  object-position: center;
   position: absolute;
   top: 2px;
   left: 2px;
@@ -5439,44 +5566,120 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
   .board-desktop-grid {
     display: flex !important;
     justify-content: center !important;
-    gap: 0 !important;
-    padding: 0 16px !important;
+    align-items: flex-start !important;
+    gap: 24px !important;
+    padding: 16px 24px 32px !important;
     width: 100% !important;
-    max-width: 1265px !important;
+    max-width: 1340px !important;
     margin: 0 auto !important;
     min-height: calc(100vh - 120px) !important;
   }
+  .board-header-wrapper {
+    display: none !important;
+  }
+  .board-content {
+    --background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E") !important;
+  }
+  .header-brand-card {
+    max-width: 1320px !important;
+    margin: 0 auto !important;
+    padding: 6px 24px !important;
+  }
+  .desktop-header-label {
+    display: inline !important;
+  }
+  .desktop-signin-btn {
+    display: inline-flex !important;
+  }
   .dept-sidebar {
+    order: 3 !important;
     display: flex !important;
-    width: 275px !important;
-    min-width: 275px !important;
-    max-width: 275px !important;
+    width: 285px !important;
+    min-width: 285px !important;
+    max-width: 285px !important;
+    border-right: none !important;
+    background: transparent !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    border-radius: 16px !important;
+    box-shadow: none !important;
+    position: sticky !important;
+    top: 16px !important;
+    max-height: calc(100vh - 96px) !important;
+    overflow-y: auto !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+  .dept-sidebar::-webkit-scrollbar {
+    display: none !important;
+  }
+  .dept-nav-icon {
+    border-radius: 50% !important;
+    overflow: hidden !important;
   }
   .feed-col {
-    width: 600px !important;
-    min-width: 600px !important;
-    max-width: 600px !important;
-    flex-shrink: 0 !important;
-    border-right: 1px solid var(--ion-border-color, rgba(0,0,0,0.08)) !important;
+    order: 2 !important;
+    flex: 1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 680px !important;
+    border-right: none !important;
   }
   .widgets-col,
   .board-widgets-col {
+    order: 1 !important;
     display: flex !important;
-    width: 350px !important;
-    min-width: 350px !important;
-    max-width: 350px !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    width: 330px !important;
+    min-width: 330px !important;
+    max-width: 330px !important;
+    padding: 0 0 8px !important;
+    position: sticky !important;
+    top: 12px !important;
+    height: calc(100vh - 24px) !important;
+    max-height: calc(100vh - 24px) !important;
+    overflow: hidden !important;
+  }
+  .widgets-col > .desktop-sidebar-brand,
+  .widgets-col > .widget:not(.widget--slides) {
+    flex-shrink: 0;
   }
   .active-dept-label {
     display: flex !important;
   }
-  .filter-bar {
-    border-radius: 0;
+  .feed-col .filter-bar {
+    display: block !important;
+    background: rgba(255, 255, 255, 0.9) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+    box-shadow: none !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 20 !important;
+    padding: 8px 0 6px !important;
+    margin-bottom: 14px !important;
+  }
+  .feed-col .filter-bar .search-row {
+    display: none !important;
+  }
+  .feed-col .filter-bar .category-scroll {
+    padding: 2px 0 4px !important;
+    gap: 8px !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+  }
+  .mobile-dept-select-box {
+    display: none !important;
   }
 }
 
 /* Tablet: show dept sidebar only, hide right widgets */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .mobile-dept-pills {
+  .mobile-dept-pills,
+  .mobile-dept-select-box {
     display: none !important;
   }
   .board-desktop-grid {
@@ -6171,31 +6374,394 @@ body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:h
   text-transform: uppercase;
 }
 
-/* 📌 Zero-Login Department Preference Pins */
-.pref-pin-badge {
-  font-size: 0.68rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.05);
-  color: #666;
+/* Clean Hover-Only Pin Icon in Desktop Department Sidebar */
+.pref-pin-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  font-size: 0.9rem;
   cursor: pointer;
   margin-left: auto;
-  margin-right: 6px;
-  transition: all 0.2s ease;
-  user-select: none;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 
-.pref-pin-badge:hover {
-  background: rgba(18, 8, 161, 0.18);
+.dept-nav-item:hover .pref-pin-icon-btn,
+.pref-pin-icon-btn--active {
+  opacity: 1;
+}
+
+.pref-pin-icon-btn:hover {
+  background: rgba(18, 8, 161, 0.1);
   color: #1208a1;
 }
 
-.pref-pin-badge--active {
-  background: rgba(18, 8, 161, 0.22) !important;
-  color: #1208a1 !important;
-  border: 1px solid rgba(18, 8, 161, 0.4) !important;
-  font-weight: 800 !important;
+.pref-pin-icon-btn--active {
+  color: #1208a1;
+  background: rgba(18, 8, 161, 0.1);
+}
+
+/* Desktop Header Action Pills (hidden on mobile) */
+.desktop-header-label {
+  display: none;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.desktop-signin-btn {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(18, 8, 161, 0.25);
+  background: rgba(18, 8, 161, 0.06);
+  color: #1208a1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.desktop-signin-btn:hover {
+  background: rgba(18, 8, 161, 0.12);
+}
+
+/* Desktop X-Style Institution Brand Header in Left Sidebar */
+.desktop-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 4px;
+}
+
+.dsb-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.dsb-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.dsb-name {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #1208a1;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dsb-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.dsb-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dsb-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: transparent;
+  color: #374151;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.dsb-icon-btn:hover {
+  background: rgba(18, 8, 161, 0.08);
+  color: #1208a1;
+}
+
+body.dark .dsb-name, html.dark .dsb-name, .dark .dsb-name {
+  color: #ffd700;
+}
+body.dark .dsb-sub, html.dark .dsb-sub, .dark .dsb-sub {
+  color: #9ca3af;
+}
+body.dark .dsb-icon-btn, html.dark .dsb-icon-btn, .dark .dsb-icon-btn {
+  color: #e5e7eb;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+body.dark .feed-col .filter-bar,
+html.dark .feed-col .filter-bar,
+.dark .feed-col .filter-bar {
+  background: rgba(11, 15, 23, 0.9) !important;
+  border-bottom-color: #2f3336 !important;
+}
+
+/* Admin-Only Flyer / Advert Slideshow Widget */
+.widget--slides {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.slides-widget-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #6b7280;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.slides-manage-btn {
+  background: rgba(18, 8, 161, 0.08);
+  color: #1208a1;
+  border: none;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.slides-viewport {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+}
+
+.slide-hero-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.slide-caption-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 12px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.slides-dots-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.slide-dot-btn {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.slide-dot-btn--active {
+  width: 18px;
+  border-radius: 999px;
+  background: #1208a1;
+}
+
+.slides-admin-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.slides-admin-empty ion-icon {
+  font-size: 1.6rem;
+  color: #1208a1;
+}
+
+.slide-fade-enter-active,
+.slide-fade-leave-active {
+  transition: opacity 0.35s ease;
+}
+.slide-fade-enter-from,
+.slide-fade-leave-to {
+  opacity: 0;
+}
+
+body.dark .slides-widget-header, html.dark .slides-widget-header, .dark .slides-widget-header {
+  border-bottom-color: #2f3336;
+  color: #9ca3af;
+}
+body.dark .slides-manage-btn, html.dark .slides-manage-btn, .dark .slides-manage-btn {
+  background: rgba(255, 215, 0, 0.14);
+  color: #ffd700;
+}
+body.dark .slide-dot-btn, html.dark .slide-dot-btn, .dark .slide-dot-btn {
+  background: rgba(255, 255, 255, 0.22);
+}
+body.dark .slide-dot-btn--active, html.dark .slide-dot-btn--active, .dark .slide-dot-btn--active {
+  background: #ffd700;
+}
+
+/* Desktop Right Sidebar Actions Card (Settings & Sign Out) */
+.widget--actions {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+}
+
+.sidebar-action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #374151;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-action-row:hover {
+  background: #f3f4f6;
+  color: #1208a1;
+}
+
+.sidebar-action-row--danger:hover {
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+}
+
+.sidebar-action-icon {
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.sidebar-action-arrow {
+  font-size: 0.9rem;
+  color: #9ca3af;
+  margin-left: auto;
+}
+
+body.dark .sidebar-action-row, html.dark .sidebar-action-row, .dark .sidebar-action-row {
+  color: #e5e7eb;
+}
+body.dark .sidebar-action-row:hover, html.dark .sidebar-action-row:hover, .dark .sidebar-action-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffd700;
+}
+body.dark .sidebar-action-row--danger:hover, html.dark .sidebar-action-row--danger:hover, .dark .sidebar-action-row--danger:hover {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+/* Desktop Right Sidebar Search & Categories Widget */
+.widget--search-filter {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desktop-cat-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.desktop-cat-pill {
+  padding: 5px 11px !important;
+  font-size: 0.75rem !important;
+}
+
+.desktop-search-wrap .notice-searchbar {
+  padding: 0 !important;
+  --background: transparent;
+  --border-radius: 999px;
+  --box-shadow: none;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 999px;
+}
+
+.desktop-category-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+body.dark .desktop-search-wrap .notice-searchbar,
+html.dark .desktop-search-wrap .notice-searchbar,
+.dark .desktop-search-wrap .notice-searchbar {
+  --background: #1e2430;
+}
+
+body.dark .dept-sidebar, html.dark .dept-sidebar, .dark .dept-sidebar {
+  background: #16181c !important;
+  border-color: #2f3336 !important;
+}
+body.dark .board-content, html.dark .board-content, .dark .board-content {
+  --background: #0b0f17;
+}
+body.dark .pref-pin-icon-btn--active, html.dark .pref-pin-icon-btn--active, .dark .pref-pin-icon-btn--active {
+  color: #ffd700;
+  background: rgba(255, 215, 0, 0.12);
 }
 
 .pin-my-dept-btn {
@@ -6440,9 +7006,9 @@ body.dark .dept-sidebar,
 body.dark .dept-nav,
 body.dark .dept-nav-item, html.dark .dept-nav-item, .dark .dept-nav-item { background: #0f1419 !important; color: #f3f4f6 !important; border-color: #2f3336 !important; }
 
-body.dark .cat-pill, html.dark .cat-pill, .dark .cat-pill { background: #21262d !important; color: #c9d1d9 !important; border-color: #30363d !important; }
+body.dark .cat-pill, html.dark .cat-pill, .dark .cat-pill { background: transparent !important; color: #9ca3af !important; border: none !important; border-bottom: 2.5px solid transparent !important; }
 
-body.dark .cat-pill--active, html.dark .cat-pill--active, .dark .cat-pill--active { background: #ffd700 !important; color: #000000 !important; font-weight: 800 !important; box-shadow: 0 2px 10px rgba(255, 215, 0, 0.4) !important; }
+body.dark .cat-pill--active, html.dark .cat-pill--active, .dark .cat-pill--active { background: transparent !important; color: #ffd700 !important; border-bottom-color: #ffd700 !important; font-weight: 800 !important; box-shadow: none !important; }
 
 body.dark .members-table-container,
 body.dark .members-table,
@@ -6887,15 +7453,15 @@ ion-content,
 
   .notice-card {
   font-family: Tahoma, 'Segoe UI', Geneva, Verdana, sans-serif !important;
-  background: #ffffff !important;
+  background: transparent !important;
   color: var(--ion-text-color, #1a1a1a);
   border-radius: 16px;
   padding: 0;
-  margin-bottom: 12px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  margin-bottom: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: none;
   overflow: hidden;
-  transition: transform 0.2s, box-shadow 0.2s;
+  transition: transform 0.2s, border-color 0.2s;
   animation: cardIn 0.35s ease both;
   animation-delay: var(--delay, 0ms);
 }
@@ -6967,26 +7533,31 @@ html.dark .header-settings-icon,
   color: #ffd700 !important;
 }
 
-/* Category & Filter Pills in dark mode */
+/* Category & Filter Tabs in dark mode */
 body.dark .cat-pill,
 html.dark .cat-pill,
 .dark .cat-pill {
-  background: #16181c !important;
+  background: transparent !important;
   color: #9ca3af !important;
-  border-color: #2f3336 !important;
+  border: none !important;
+  border-bottom: 2.5px solid transparent !important;
 }
 
 body.dark .cat-pill:hover,
 html.dark .cat-pill:hover,
 .dark .cat-pill:hover {
-  border-color: rgba(255, 215, 0, 0.4) !important;
   color: #ffd700 !important;
-  background: rgba(255, 215, 0, 0.08) !important;
+  background: transparent !important;
 }
 
 body.dark .cat-pill--active,
 html.dark .cat-pill--active,
-.dark .cat-pill--active,
+.dark .cat-pill--active {
+  background: transparent !important;
+  color: #ffd700 !important;
+  border-bottom-color: #ffd700 !important;
+}
+
 body.dark .dept-pill--active,
 html.dark .dept-pill--active,
 .dark .dept-pill--active {

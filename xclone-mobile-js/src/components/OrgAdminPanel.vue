@@ -24,6 +24,9 @@
           <ion-segment-button value="depts" class="seg-btn">
             <ion-label>Depts</ion-label>
           </ion-segment-button>
+          <ion-segment-button value="slides" class="seg-btn">
+            <ion-label>Flyers</ion-label>
+          </ion-segment-button>
         </ion-segment>
       </ion-toolbar>
     </ion-header>
@@ -378,6 +381,53 @@
         </div>
       </div>
 
+      <!-- ── FLYERS / ADVERTS SLIDES TAB (Admin only, max 4) ─── -->
+      <div v-else-if="adminTab === 'slides'" class="tab-pane">
+        <div class="slides-head-info">
+          <span>Sidebar Flyer &amp; Advert Slides ({{ slides.length }} / 4)</span>
+          <small>Auto-rotates every 3 seconds in the desktop sidebar</small>
+        </div>
+
+        <div class="slides-upload-card" v-if="slides.length < 4">
+          <div class="dept-logo-picker" @click="$refs.slideImageInput.click()" style="margin-bottom: 10px;">
+            <img v-if="newSlidePreview" :src="newSlidePreview" class="slide-preview-img" />
+            <div v-else class="dept-logo-placeholder">
+              <ion-icon :icon="imageOutline"></ion-icon>
+              <span>Tap to select flyer / advert image</span>
+            </div>
+          </div>
+          <input ref="slideImageInput" type="file" accept="image/*" style="display:none" @change="onSlideFileChange" />
+          <div class="username-input-wrap" style="margin-bottom: 10px;">
+            <input v-model="newSlideCaption" placeholder="Optional short caption (e.g. Admissions Open)" class="username-input" maxlength="80" />
+          </div>
+          <ion-button expand="block" color="warning" :disabled="!newSlideFile || uploadingSlide" @click="uploadSlide">
+            <ion-spinner v-if="uploadingSlide" name="crescent" style="width:16px;height:16px;margin-right:6px"></ion-spinner>
+            <span>{{ uploadingSlide ? 'Uploading...' : 'Post Flyer Slide' }}</span>
+          </ion-button>
+        </div>
+        <div v-else class="slides-limit-note">
+          Maximum of 4 slides reached. Delete an existing slide below to upload a new one.
+        </div>
+
+        <div class="slides-list" v-if="slides.length > 0">
+          <div v-for="s in slides" :key="s.id" class="slide-admin-row">
+            <img :src="resolveUrl(s.image_url)" class="slide-admin-thumb" />
+            <div class="slide-admin-meta">
+              <span class="slide-admin-cap">{{ s.caption || 'Flyer / Advert Slide' }}</span>
+            </div>
+            <ion-button fill="clear" size="small" color="danger" @click="deleteSlide(s.id)">
+              <ion-icon slot="icon-only" :icon="trashOutline"></ion-icon>
+            </ion-button>
+          </div>
+        </div>
+        <div v-else class="panel-empty">
+          <div class="empty-icon-wrap">
+            <ion-icon :icon="imageOutline"></ion-icon>
+          </div>
+          <p>No flyer slides posted yet. Upload up to 4 flyers or adverts.</p>
+        </div>
+      </div>
+
     </ion-content>
   </ion-modal>
 </template>
@@ -425,6 +475,11 @@ export default {
       requests: [],
       members: [],
       departments: [],
+      slides: [],
+      newSlideFile: null,
+      newSlidePreview: null,
+      newSlideCaption: '',
+      uploadingSlide: false,
 
       // Invite form
       inviteUsername: '',
@@ -492,9 +547,66 @@ export default {
       if (val === 'requests') this.fetchRequests();
       else if (val === 'members') this.fetchMembers();
       else if (val === 'depts') this.fetchDepts();
+      else if (val === 'slides') this.fetchSlides();
     }
   },
   methods: {
+    async fetchSlides() {
+      if (!this.org?.slug) return;
+      try {
+        const res = await axios.get(`${this.API_URL}/api/boards/${this.org.slug}/slides`);
+        if (res.data.success) this.slides = res.data.slides || [];
+      } catch (err) {
+        console.warn('Fetch slides error:', err);
+      }
+    },
+    onSlideFileChange(e) {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      this.newSlideFile = f;
+      const reader = new FileReader();
+      reader.onload = (ev) => { this.newSlidePreview = ev.target.result; };
+      reader.readAsDataURL(f);
+    },
+    async uploadSlide() {
+      if (!this.newSlideFile || this.uploadingSlide) return;
+      this.uploadingSlide = true;
+      try {
+        const fd = new FormData();
+        fd.append('user_id', this.userId);
+        fd.append('caption', this.newSlideCaption || '');
+        fd.append('image', this.newSlideFile);
+        const res = await axios.post(`${this.API_URL}/api/boards/${this.org.slug}/slides`, fd);
+        if (res.data.success) {
+          this.newSlideFile = null;
+          this.newSlidePreview = null;
+          this.newSlideCaption = '';
+          await this.fetchSlides();
+          this.$emit('refresh');
+          this.showToast('Flyer slide published ✔', 'success');
+        } else {
+          this.showToast(res.data.error || 'Could not upload slide', 'danger');
+        }
+      } catch (err) {
+        this.showToast(err.response?.data?.error || 'Upload failed', 'danger');
+      } finally {
+        this.uploadingSlide = false;
+      }
+    },
+    async deleteSlide(slideId) {
+      try {
+        const res = await axios.delete(`${this.API_URL}/api/boards/${this.org.slug}/slides/${slideId}`, {
+          params: { user_id: this.userId }
+        });
+        if (res.data.success) {
+          await this.fetchSlides();
+          this.$emit('refresh');
+          this.showToast('Slide removed', 'medium');
+        }
+      } catch (err) {
+        this.showToast('Could not remove slide', 'danger');
+      }
+    },
     getMemberDeptDisplay(member) {
       if (member.role === 'org_admin') return 'Administrators';
       if (Array.isArray(member.managed_dept_ids) && member.managed_dept_ids.length > 0) {
@@ -509,6 +621,7 @@ export default {
       this.fetchRequests();
       this.fetchMembers();
       this.fetchDepts();
+      this.fetchSlides();
     },
 
     // ── Requests ──
@@ -815,6 +928,76 @@ export default {
 .glass-toolbar {
   --background: #fff;
   --border-color: rgba(0,0,0,0.07);
+}
+.slides-head-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #111827;
+}
+.slides-head-info small {
+  font-weight: 500;
+  color: #6b7280;
+  font-size: 0.74rem;
+}
+.slides-upload-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+.slide-preview-img {
+  width: 100%;
+  max-height: 150px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.slides-limit-note {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.slides-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.slide-admin-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.slide-admin-thumb {
+  width: 56px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.slide-admin-meta {
+  flex: 1;
+  min-width: 0;
+}
+.slide-admin-cap {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #111827;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .close-btn {
