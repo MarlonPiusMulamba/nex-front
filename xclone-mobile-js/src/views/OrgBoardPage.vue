@@ -586,34 +586,39 @@
                     @click="openLightbox(getNoticeImages(notice), mi)"
                   >
                     <img :src="url" class="nm-img" loading="lazy" />
+                    <div v-if="getNoticeImages(notice).length === 1" class="nm-expand-hint" title="Tap to view full screen">
+                      <ion-icon :icon="expandOutline"></ion-icon>
+                    </div>
                     <div v-if="mi === 3 && getNoticeImages(notice).length > 4" class="nm-more-overlay">
                       +{{ getNoticeImages(notice).length - 4 }}
                     </div>
                   </div>
                 </div>
 
-                <!-- ── Document Attachment Card (PDFs, Word Docs, PPT, Excel etc. - Entire Card Clickable) ──── -->
+                <!-- ── Document Attachment Card (WhatsApp / Drive style: recognizable file badge + tap to view + download) ──── -->
                 <div 
-                  v-if="notice.attachment_url && !getAttachmentInfo(notice.attachment_url).isImage" 
+                  v-if="notice.attachment_url && !getAttachmentInfo(notice.attachment_url, notice.title).isImage" 
                   class="notice-attachment-card"
-                  @click="openAttachment(notice.attachment_url, 'download')"
-                  title="Click anywhere on card to download attachment"
+                  @click="openAttachment(notice.attachment_url, 'view', getAttachmentInfo(notice.attachment_url, notice.title).fullName)"
+                  title="Tap to preview document"
                 >
                   <div class="attach-card-left">
-                    <div class="attach-card-icon" :class="'attach-icon--' + getAttachmentInfo(notice.attachment_url).ext">
-                      <ion-icon :icon="documentOutline"></ion-icon>
+                    <div class="attach-file-badge" :class="'attach-badge--' + getAttachmentInfo(notice.attachment_url, notice.title).ext">
+                      <span class="attach-badge-fold"></span>
+                      <span class="attach-badge-ext">{{ getAttachmentInfo(notice.attachment_url, notice.title).ext.toUpperCase() }}</span>
                     </div>
                     <div class="attach-card-info">
-                      <span class="attach-filename">{{ getAttachmentInfo(notice.attachment_url).name }}</span>
-                      <div class="attach-meta-row">
-                        <span class="attach-format-badge" :class="'fmt-' + getAttachmentInfo(notice.attachment_url).ext">{{ getAttachmentInfo(notice.attachment_url).ext.toUpperCase() }}</span>
-                      </div>
+                      <span class="attach-filename">{{ getAttachmentInfo(notice.attachment_url, notice.title).fullName }}</span>
+                      <span class="attach-subtitle">{{ getAttachmentInfo(notice.attachment_url, notice.title).typeLabel }} • Tap to open</span>
                     </div>
                   </div>
                   <div class="attach-card-actions">
-                    <button class="attach-action-btn attach-download-btn" @click.stop="openAttachment(notice.attachment_url, 'download')" title="Download file">
-                      <ion-icon :icon="cloudDownloadOutline"></ion-icon>
-                      <span>Download</span>
+                    <button
+                      class="attach-icon-download-btn"
+                      @click.stop="openAttachment(notice.attachment_url, 'download', getAttachmentInfo(notice.attachment_url, notice.title).fullName)"
+                      title="Download document"
+                    >
+                      <ion-icon :icon="downloadOutline"></ion-icon>
                     </button>
                   </div>
                 </div>
@@ -2744,16 +2749,16 @@ export default {
       if (days < 7) return `${days}d ago`;
       return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     },
-    openAttachment(url, mode = 'view') {
+    openAttachment(url, mode = 'view', customFileName = null) {
       if (!url) return;
       const info = this.getAttachmentInfo(url);
       const isNative = typeof window !== 'undefined' && window.Capacitor && window.Capacitor.isNativePlatform();
 
       if (mode === 'download') {
-        // Always trigger a download via anchor tag
+        // Trigger download with clean readable filename when available
         const a = document.createElement('a');
         a.href = url;
-        a.download = url.split('/').pop().split('?')[0] || 'attachment';
+        a.download = customFileName || (url.split('/').pop().split('?')[0] || 'attachment');
         a.target = '_blank';
         document.body.appendChild(a);
         a.click();
@@ -2780,7 +2785,7 @@ export default {
         show: true,
         url,
         iframeSrc: googleDocsUrl,
-        title: info.name + '.' + info.ext,
+        title: customFileName || (info.name + '.' + info.ext),
         ext: info.ext,
         loading: true
       };
@@ -2788,17 +2793,34 @@ export default {
     closeDocViewer() {
       this.docViewer = { show: false, url: '', iframeSrc: '', title: '', ext: '', loading: false };
     },
-    getAttachmentInfo(url) {
-      if (!url) return { name: 'Attachment', ext: 'file', isImage: false };
+    getAttachmentInfo(url, fallbackTitle = '') {
+      if (!url) return { name: 'Attachment', fullName: 'Attachment', ext: 'file', typeLabel: 'Document', isImage: false };
       const raw = url.split('/').pop().split('?')[0] || 'attachment';
       const parts = raw.split('.');
       const ext = parts.length > 1 ? parts.pop().toLowerCase() : 'file';
-      // Decode URI and truncate for display
       let name = decodeURIComponent(parts.join('.') || raw);
-      if (name.length > 32) name = name.substring(0, 29) + '...';
+      // Replace ugly server-generated UUIDs/hashes with the notice title so users recognize the file
+      const isUuidOrHash = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(name) || /^[0-9a-f]{20,}$/i.test(name);
+      if (isUuidOrHash && fallbackTitle && String(fallbackTitle).trim()) {
+        name = String(fallbackTitle).trim().replace(/[\\/:*?"<>|]+/g, '');
+      }
+      if (name.length > 42) name = name.substring(0, 39) + '...';
+      const typeLabels = {
+        pdf: 'PDF Document',
+        doc: 'Word Document',
+        docx: 'Word Document',
+        xls: 'Excel Spreadsheet',
+        xlsx: 'Excel Spreadsheet',
+        ppt: 'PowerPoint Slides',
+        pptx: 'PowerPoint Slides',
+        txt: 'Text Document',
+        csv: 'CSV Spreadsheet'
+      };
+      const typeLabel = typeLabels[ext] || `${ext.toUpperCase()} Document`;
+      const fullName = ext && ext !== 'file' ? `${name}.${ext}` : name;
       const imageExts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'tiff', 'heic'];
       const isImage = imageExts.includes(ext);
-      return { name: name || 'Attachment', ext, isImage };
+      return { name: name || 'Attachment', fullName, ext, typeLabel, isImage };
     },
     openLightbox(images, index = 0) {
       this.lightbox = { show: true, images: images || [], index };
@@ -4120,12 +4142,12 @@ export default {
 
 .attach-filename {
   font-size: 0.88rem;
-  font-weight: 750;
+  font-weight: 700;
   color: #111827 !important;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 180px;
+  max-width: 100%;
 }
 
 .noticeboard-footer {
@@ -4159,36 +4181,35 @@ export default {
 }
 
 /* Attachment */
-/* ── Notice Media & Flyers ──────────────────────────── */
+/* ── Notice Media & Flyers (Full, sharp, no black bars) ─── */
 .notice-media-grid {
-  margin: 10px 16px;
-  border-radius: 16px;
+  margin: 10px 14px;
+  border-radius: 14px;
   overflow: hidden;
-  border: 1px solid rgba(18, 8, 161, 0.18);
-  background: #080c10;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: transparent;
   display: grid;
-  gap: 2px;
+  gap: 3px;
 }
 
 .notice-media-grid.nm-count-1 {
   grid-template-columns: 1fr;
-  max-height: 650px;
+  max-height: none;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
 }
 
 .notice-media-grid.nm-count-1 .nm-cell {
   width: 100%;
-  max-height: 650px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #080c10;
+  max-height: none;
+  display: block;
+  background: transparent;
 }
 
 .notice-media-grid.nm-count-1 .nm-img {
   width: 100%;
   height: auto;
-  max-height: 650px;
-  object-fit: contain !important;
+  max-height: none;
+  object-fit: contain;
   display: block;
 }
 
@@ -4208,7 +4229,7 @@ export default {
   position: relative;
   overflow: hidden;
   cursor: pointer;
-  background: #080c10;
+  background: #f1f5f9;
 }
 
 .nm-count-2 .nm-cell,
@@ -4222,11 +4243,49 @@ export default {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.25s ease;
+  transition: transform 0.22s ease;
 }
 
-.nm-cell:hover .nm-img {
+.nm-count-2 .nm-cell:hover .nm-img,
+.nm-count-3 .nm-cell:hover .nm-img,
+.nm-count-4 .nm-cell:hover .nm-img {
   transform: scale(1.02);
+}
+
+.nm-expand-hint {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  opacity: 0.75;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+.nm-cell:hover .nm-expand-hint {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+body.dark .notice-media-grid, html.dark .notice-media-grid, .dark .notice-media-grid {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+body.dark .nm-cell, html.dark .nm-cell, .dark .nm-cell {
+  background: #1e2430;
+}
+body.dark .notice-media-grid.nm-count-1 .nm-cell,
+html.dark .notice-media-grid.nm-count-1 .nm-cell,
+.dark .notice-media-grid.nm-count-1 .nm-cell {
+  background: transparent;
 }
 
 .nm-more-overlay {
@@ -4242,22 +4301,24 @@ export default {
   backdrop-filter: blur(2px);
 }
 
-/* ── Attachment Card ───────────────────────────────── */
+/* ── Attachment Card (Familiar Document Card UI) ───────── */
 .notice-attachment-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   background: #f8fafc;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  padding: 11px 14px;
   margin: 10px 14px;
-  transition: background 0.2s;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .notice-attachment-card:hover {
   background: #f1f5f9;
+  border-color: rgba(18, 8, 161, 0.25);
 }
 
 .attach-card-left {
@@ -4268,48 +4329,99 @@ export default {
   flex: 1;
 }
 
-.attach-card-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+/* Classic document page icon with folded corner and bold format label */
+.attach-file-badge {
+  position: relative;
+  width: 38px;
+  height: 44px;
+  border-radius: 6px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+  padding-bottom: 6px;
   flex-shrink: 0;
-  font-size: 20px;
-  background: rgba(18, 8, 161, 0.12);
-  color: #1208a1;
+  background: #475569;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
 }
 
-/* Format-specific icon colours */
-.attach-icon--pdf  { background: rgba(239,68,68,0.12);  color: #ef4444; }
-.attach-icon--doc,
-.attach-icon--docx { background: rgba(18, 8, 161,0.12); color: #3b82f6; }
-.attach-icon--xls,
-.attach-icon--xlsx { background: rgba(16,185,129,0.12); color: #10b981; }
-.attach-icon--ppt,
-.attach-icon--pptx { background: rgba(249,115,22,0.12); color: #f97316; }
-.attach-icon--png,
-.attach-icon--jpg,
-.attach-icon--jpeg,
-.attach-icon--gif,
-.attach-icon--webp { background: rgba(139,92,246,0.12); color: #8b5cf6; }
+.attach-badge-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.35);
+  border-bottom-left-radius: 4px;
+}
+
+.attach-badge-ext {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  line-height: 1;
+}
+
+.attach-badge--pdf  { background: #dc2626; }
+.attach-badge--doc,
+.attach-badge--docx { background: #2563eb; }
+.attach-badge--xls,
+.attach-badge--xlsx { background: #16a34a; }
+.attach-badge--ppt,
+.attach-badge--pptx { background: #ea580c; }
 
 .attach-card-info {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
-.attach-filename {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text-primary, #e2e8f0);
+.attach-subtitle {
+  font-size: 0.74rem;
+  color: #6b7280;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 160px;
+}
+
+.attach-icon-download-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  color: #374151;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.attach-icon-download-btn:hover {
+  background: #1208a1;
+  color: #ffffff;
+  border-color: #1208a1;
+}
+
+body.dark .attach-subtitle, html.dark .attach-subtitle, .dark .attach-subtitle {
+  color: #9ca3af !important;
+}
+body.dark .attach-icon-download-btn, html.dark .attach-icon-download-btn, .dark .attach-icon-download-btn {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #e5e7eb !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+body.dark .attach-icon-download-btn:hover, html.dark .attach-icon-download-btn:hover, .dark .attach-icon-download-btn:hover {
+  background: #ffd700 !important;
+  color: #000000 !important;
+  border-color: #ffd700 !important;
 }
 
 .attach-meta-row {
