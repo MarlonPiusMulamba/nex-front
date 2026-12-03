@@ -5,8 +5,8 @@
       <aside class="left-sidebar desktop-only" v-if="!isStandaloneNotice">
         <!-- Logo -->
         <div class="sidebar-logo">
-          <img src="/logo.png" alt="NexFi" class="sidebar-logo-img" />
-          <span class="sidebar-logo-text">NexFi</span>
+          <img src="/nexgo-logo.png" alt="NexGo" class="sidebar-logo-img" />
+          <span class="sidebar-logo-text">NexGo</span>
         </div>
 
         <!-- Navigation -->
@@ -112,34 +112,11 @@
               <ion-label class="tab-lbl">Videos</ion-label>
             </ion-tab-button>
 
-            <ion-tab-button tab="talks" href="/tabs/talks" class="tab-btn">
-              <ion-icon :icon="videocamOutline"></ion-icon>
-              <ion-badge v-if="liveTalkCount > 0" class="notif-badge">{{ liveTalkCount }}</ion-badge>
-              <ion-label class="tab-lbl">Talks</ion-label>
-            </ion-tab-button>
-
             <ion-tab-button tab="dm" href="/tabs/dm" class="tab-btn">
               <ion-icon :icon="mail"></ion-icon>
               <ion-badge v-if="unreadCount > 0" class="dm-badge">{{ unreadCount }}</ion-badge>
               <ion-label class="tab-lbl">DM</ion-label>
             </ion-tab-button>
-
-            <ion-tab-button tab="notifications" href="/tabs/notifications" class="tab-btn">
-              <ion-icon :icon="notificationsOutline"></ion-icon>
-              <ion-badge v-if="unreadNotifCount > 0" class="notif-badge">{{ unreadNotifCount }}</ion-badge>
-              <ion-label class="tab-lbl">Alerts</ion-label>
-            </ion-tab-button>
-            
-            <ion-tab-button tab="profile" href="/tabs/profile" class="tab-btn">
-              <ion-icon :icon="person"></ion-icon>
-              <ion-label class="tab-lbl">Profile</ion-label>
-            </ion-tab-button>
-
-            <ion-tab-button tab="fraternity" href="/tabs/fraternity" class="tab-btn">
-              <ion-icon :icon="shieldOutline"></ion-icon>
-              <ion-label class="tab-lbl">Club</ion-label>
-            </ion-tab-button>
-
 
           </ion-tab-bar>
         </ion-tabs>
@@ -158,8 +135,8 @@
 
       <!-- Right Sidebar (Desktop only) -->
       <aside class="right-sidebar desktop-only" v-if="!isStandaloneNotice">
+        <TrendingMediaWidget />
         <NoticeWidget />
-        <TrendingWidget />
         <SuggestedUsersWidget />
       </aside>
     </div>
@@ -191,7 +168,7 @@ import {
 import { home, search, mail, person, notificationsOutline, logoTwitter, logOutOutline, add, shieldOutline, playCircleOutline, megaphoneOutline, settingsOutline, videocamOutline } from 'ionicons/icons';
 import axios from 'axios';
 import config from '@/config/index.js';
-import TrendingWidget from '@/components/TrendingWidget.vue';
+import TrendingMediaWidget from '@/components/TrendingMediaWidget.vue';
 import SuggestedUsersWidget from '@/components/SuggestedUsersWidget.vue';
 import NoticeWidget from '@/components/NoticeWidget.vue';
 import notificationService from '@/utils/notificationService.js';
@@ -205,7 +182,7 @@ export default {
   components: { 
     IonPage, IonTabs, IonRouterOutlet, IonTabBar, IonTabButton, 
     IonIcon, IonLabel, IonBadge, IonFab, IonFabButton,
-    TrendingWidget,
+    TrendingMediaWidget,
     SuggestedUsersWidget,
     NoticeWidget,
     PostComposerModal,

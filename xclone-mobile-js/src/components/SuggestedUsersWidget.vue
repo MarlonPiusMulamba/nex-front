@@ -67,6 +67,7 @@
 
 <script>
 import { IonSpinner, IonButton } from '@ionic/vue';
+import VerificationBadge from '@/components/VerificationBadge.vue';
 import api from '@/utils/api';
 import config from '@/config/index.js';
 
@@ -75,7 +76,7 @@ export default {
   components: {
     IonSpinner,
     IonButton,
-    VerificationBadge: () => import('@/components/VerificationBadge.vue')
+    VerificationBadge
   },
   data() {
     return {

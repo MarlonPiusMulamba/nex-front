@@ -3112,10 +3112,10 @@ export default {
     restoreFaviconAndTitle() {
       if (this.originalTitle) document.title = this.originalTitle;
       const link = document.getElementById('app-favicon') || document.querySelector("link[rel*='icon']");
-      if (link) link.href = this.originalFavicon || '/logo.png';
+      if (link) link.href = this.originalFavicon || '/nexgo-logo.png';
 
       const appleIcon = document.getElementById('app-apple-touch-icon') || document.querySelector("link[rel='apple-touch-icon']");
-      if (appleIcon) appleIcon.href = '/logo.png';
+      if (appleIcon) appleIcon.href = '/nexgo-logo.png';
 
       const manifest = document.getElementById('manifest-link') || document.querySelector("link[rel='manifest']");
       if (manifest) manifest.setAttribute('href', '/manifest.json');

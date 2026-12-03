@@ -1,8 +1,8 @@
-// NexFi Service Worker for Push Notifications
+// NexGo Service Worker for Push Notifications
 // Handle background messages from FCM
 self.addEventListener('push', function (event) {
     console.log('[Service Worker] Push Received.');
-    let data = { title: 'NexFi Notification', body: 'You have a new update.' };
+    let data = { title: 'NexGo Notification', body: 'You have a new update.' };
 
     if (event.data) {
         try {
@@ -27,7 +27,7 @@ self.addEventListener('push', function (event) {
             }
         } catch (e) {
             console.error('[Service Worker] Failed to parse push data:', e);
-            data = { title: 'NexFi', body: event.data.text() };
+            data = { title: 'NexGo', body: event.data.text() };
         }
     }
 
@@ -39,7 +39,7 @@ self.addEventListener('push', function (event) {
     const brandIcon = isNotice ? '/bugema-logo.png' : '/favicon.png';
 
     const options = {
-        body: data.body || data.message || 'New update from NexFi',
+        body: data.body || data.message || 'New update from NexGo',
         icon: brandIcon,
         badge: brandIcon,
         vibrate: isCall ? [500, 200, 500, 200, 500, 200, 500, 200, 500] : [300, 100, 300],
@@ -78,7 +78,7 @@ self.addEventListener('push', function (event) {
     // IMPORTANT: leave the notification in the tray / notification centre until the user
     // dismisses it (never auto-close), so phones and computers keep every notice.
     event.waitUntil(
-        self.registration.showNotification(data.title || 'NexFi', options)
+        self.registration.showNotification(data.title || 'NexGo', options)
     );
 });
 

@@ -9,7 +9,7 @@
             <div class="dot"></div>
             <span>LIVE</span>
           </div>
-          <h2 class="meeting-title">{{ space?.title || 'NexFi Talk' }}</h2>
+          <h2 class="meeting-title">{{ space?.title || 'NexGo Talk' }}</h2>
           <div class="timer-badge" v-if="formattedTime">{{ formattedTime }}</div>
           <div class="recording-badge" v-if="isRecording || remoteRecording">
             <div class="rec-dot"></div> REC
@@ -999,7 +999,7 @@
           <div class="controls-left">
              <div class="room-status-chip">
                <span class="live-dot-mini"></span>
-               <span class="room-chip-title">{{ space?.title || 'NexFi Talk' }}</span>
+               <span class="room-chip-title">{{ space?.title || 'NexGo Talk' }}</span>
              </div>
           </div>
           
@@ -1283,7 +1283,7 @@
                   <ion-icon :icon="cloudUploadOutline"></ion-icon>
                   <span>Download</span>
                 </button>
-                <button class="clip-btn share-feed" :disabled="isPostingClip" @click="postClipToFeed" title="Post highlight clip to NexFi Timeline">
+                <button class="clip-btn share-feed" :disabled="isPostingClip" @click="postClipToFeed" title="Post highlight clip to NexGo Timeline">
                   <ion-icon :icon="sendOutline"></ion-icon>
                   <span>{{ isPostingClip ? 'Sharing...' : 'Share to Feed 🚀' }}</span>
                 </button>
@@ -5293,7 +5293,7 @@ const postClipToFeed = async () => {
     });
 
     if (res.data?.success) {
-      showNetToast('🚀 Clip posted to your NexFi Timeline!');
+      showNetToast('🚀 Clip posted to your NexGo Timeline!');
       playSynthesizedSound('victory', 0.5);
       showClipModal.value = false;
     } else {
@@ -6158,7 +6158,7 @@ const buildCompositeStream = () => {
       // Title & Timer
       ctx.fillStyle = '#e6edf3';
       ctx.font = 'bold 14px sans-serif';
-      const titleText = String(props.space?.title || 'NexFi Talk').slice(0, 36);
+      const titleText = String(props.space?.title || 'NexGo Talk').slice(0, 36);
       ctx.fillText(titleText, 96, 22);
 
       ctx.fillStyle = '#8b949e';

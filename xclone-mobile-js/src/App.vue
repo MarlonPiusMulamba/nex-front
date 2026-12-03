@@ -9,7 +9,7 @@
     <transition name="slide-down">
       <div v-if="toast.visible" class="whatsapp-toast" @click="handleToastClick">
         <div class="toast-avatar">
-          <img :src="toast.icon || '/logo.png'" alt="Icon" @error="e => e.target.src = '/logo.png'" />
+          <img :src="toast.icon || '/nexgo-logo.png'" alt="Icon" @error="e => e.target.src = '/nexgo-logo.png'" />
         </div>
         <div class="toast-content">
           <div class="toast-header">
@@ -51,7 +51,7 @@ export default {
         visible: false,
         title: '',
         body: '',
-        icon: '/logo.png',
+        icon: '/nexgo-logo.png',
         url: '',
         timer: null
       }
@@ -75,9 +75,9 @@ export default {
     },
     showToast(detail) {
       if (this.toast.timer) clearTimeout(this.toast.timer);
-      this.toast.title = detail.title || 'NexFi';
+      this.toast.title = detail.title || 'NexGo';
       this.toast.body = detail.body || '';
-      this.toast.icon = detail.icon || '/logo.png';
+      this.toast.icon = detail.icon || '/nexgo-logo.png';
       this.toast.url = detail.url || '';
       this.toast.visible = true;
 
@@ -172,7 +172,7 @@ export default {
           notificationService.showWebNotification(
             `📞 Incoming Call from ${payload.caller_username || 'Someone'}`,
             `Incoming ${payload.media || 'voice'} call...`,
-            '/logo.png',
+            '/nexgo-logo.png',
             { url: `/?incomingCall=1&callId=${payload.call_id}`, ...payload },
             'call'
           );

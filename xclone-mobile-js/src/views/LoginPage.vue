@@ -4,8 +4,8 @@
       <div class="login-wrapper">
         <!-- Logo Section -->
         <div class="logo-section">
-          <img src="/logo.png" alt="NexFi Logo" class="logo-image" />
-          <h1 class="brand-name">NexFi</h1>
+          <img src="/nexgo-logo.png" alt="NexGo Logo" class="logo-image" />
+          <h1 class="brand-name">NexGo</h1>
           <p class="tagline">Connect with the world</p>
         </div>
 
@@ -93,7 +93,7 @@
 
         <!-- Footer -->
         <div class="footer-section">
-          <p class="footer-text">© 2026 NexFi. All rights reserved.</p>
+          <p class="footer-text">© 2026 NexGo. All rights reserved.</p>
         </div>
       </div>
     </ion-content>

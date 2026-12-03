@@ -1210,8 +1210,8 @@ export default {
         : this.username;
 
       const shareData = {
-        title: `${displayName} (@${this.username}) - NexFi`,
-        text: `Check out @${this.username} on NexFi!`,
+        title: `${displayName} (@${this.username}) - NexGo`,
+        text: `Check out @${this.username} on NexGo!`,
         url: backendShareUrl  // Use backend URL for native share (better previews)
       };
 
@@ -1330,12 +1330,12 @@ export default {
     async share(post) {
       if (!post) return;
       const isNative = window?.location?.protocol === 'capacitor:' || window?.location?.protocol === 'ionic:' || typeof window.Capacitor !== 'undefined';
-      const frontendBase = isNative ? 'https://nex-front.vercel.app' : window.location.origin;
+      const frontendBase = 'https://go.nexfi.org.uk';
       const frontendUrl = `${frontendBase}/tabs/feed?post=${post.post_id}`;
       
       const shareData = {
-        title: `NexFi - Post by @${post.username}`,
-        text: post.content || 'Check out this post on NexFi!',
+        title: `NexGo - Post by @${post.username}`,
+        text: post.content || 'Check out this post on NexGo!',
         url: frontendUrl
       };
 

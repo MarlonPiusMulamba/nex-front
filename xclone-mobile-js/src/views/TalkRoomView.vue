@@ -2,7 +2,7 @@
   <ion-page class="talk-room-page">
     <!-- Minimal chrome: meeting only, no feed/tabs interruptions -->
     <div class="talk-topbar" v-if="status === 'meeting'">
-      <span class="talk-brand">NexFi Talk</span>
+      <span class="talk-brand">NexGo Talk</span>
       <span class="talk-room-name">{{ space?.title }}</span>
     </div>
 
@@ -16,7 +16,7 @@
         <h3>{{ errorMsg }}</h3>
         <p v-if="ended">This meeting link is no longer live.</p>
         <p v-else>Check the link and try again.</p>
-        <button class="talk-primary-btn" @click="$router.push('/tabs/feed')">Open NexFi</button>
+        <button class="talk-primary-btn" @click="$router.push('/tabs/feed')">Open NexGo</button>
       </div>
     </div>
 
@@ -42,7 +42,7 @@
         <button class="talk-primary-btn" @click="claimGuest" :disabled="claiming || !displayName.trim()">
           {{ claiming ? 'Joining…' : 'Join meeting' }}
         </button>
-        <button class="talk-link-btn" @click="$router.push('/login')">I have a NexFi account</button>
+        <button class="talk-link-btn" @click="$router.push('/login')">I have a NexGo account</button>
       </div>
     </div>
 
@@ -51,7 +51,7 @@
         <h3>You left the meeting</h3>
         <p class="talk-sub">Thanks for joining{{ space?.title ? ` “${space.title}”` : '' }}.</p>
         <button class="talk-primary-btn" @click="rejoin">Rejoin</button>
-        <button class="talk-link-btn" @click="$router.push('/tabs/feed')">Open NexFi</button>
+        <button class="talk-link-btn" @click="$router.push('/tabs/feed')">Open NexGo</button>
       </div>
     </div>
 
@@ -66,7 +66,7 @@
       @switch-space="switchSpaceRoom"
     />
 
-    <div class="talk-powered" v-if="status !== 'meeting'">Powered by NexFi</div>
+    <div class="talk-powered" v-if="status !== 'meeting'">Powered by NexGo</div>
   </ion-page>
 </template>
 

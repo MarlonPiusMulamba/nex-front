@@ -504,13 +504,13 @@ export default {
           manifestTag.setAttribute('href', isBugema ? '/manifest-bugema.json' : '/manifest.json');
         }
         const favicon = document.getElementById('app-favicon') || document.querySelector("link[rel*='icon']");
-        if (favicon) favicon.href = isBugema ? '/bugema-logo.png' : '/logo.png';
+        if (favicon) favicon.href = isBugema ? '/bugema-logo.png' : '/nexgo-logo.png';
 
         const appleIcon = document.getElementById('app-apple-touch-icon') || document.querySelector("link[rel='apple-touch-icon']");
-        if (appleIcon) appleIcon.href = isBugema ? '/bugema-logo.png' : '/logo.png';
+        if (appleIcon) appleIcon.href = isBugema ? '/bugema-logo.png' : '/nexgo-logo.png';
 
         const appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
-        if (appleTitle) appleTitle.setAttribute('content', isBugema ? 'Bugema Notice' : 'NexFi');
+        if (appleTitle) appleTitle.setAttribute('content', isBugema ? 'Bugema Notice' : 'NexGo');
       } catch (_) {}
 
       // Use the globally-captured install prompt if this modal didn't see the event

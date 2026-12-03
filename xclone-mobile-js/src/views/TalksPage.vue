@@ -45,7 +45,7 @@
             <button class="talk-btn ghost" @click="showMeetingForm = false">Cancel</button>
           </div>
           <p v-if="meetingVisibility === 'unlisted'" class="talk-hint">
-            Private meetings never appear on feeds — share the invite link from inside, or invite NexFi users by name.
+            Private meetings never appear on feeds — share the invite link from inside, or invite NexGo users by name.
           </p>
         </div>
       </div>

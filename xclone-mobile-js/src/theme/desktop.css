@@ -410,3 +410,147 @@ ion-modal.audio-space-modal::part(content) {
   border-radius: 0 !important;
   margin: 0 !important;
 }
+
+
+/* ============================================
+   NEXGO DESKTOP SIGNATURE LOOK (>= 1024px)
+   Floating feed card, soft canvas, gold accents
+   ============================================ */
+
+/* The logo/title/menu bar duplicates the sidebar on desktop */
+@media (min-width: 768px) {
+  .desktop-layout .main-content .feed-top-toolbar {
+    display: none !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .desktop-layout {
+    grid-template-columns: 270px minmax(0, 640px) 360px;
+    max-width: 1340px;
+    justify-content: center;
+    gap: 20px;
+  }
+
+  .left-sidebar,
+  .right-sidebar {
+    background: transparent !important;
+    border: none !important;
+  }
+
+  /* Feed becomes a floating rounded card */
+  .desktop-layout .main-content {
+    max-width: 640px;
+    height: calc(100vh - 24px);
+    margin: 12px 0;
+    border: 1px solid rgba(15, 20, 40, 0.06) !important;
+    border-radius: 22px;
+    overflow: hidden auto;
+    box-shadow: 0 10px 40px rgba(15, 20, 40, 0.07);
+  }
+
+  /* Nav pills: clean borderless navy + gold active pill */
+  .nav-item {
+    border-radius: 999px;
+    transition: background 0.18s ease, transform 0.18s ease, color 0.18s ease;
+  }
+  .nav-item:hover {
+    background: rgba(11, 15, 31, 0.05) !important;
+    transform: translateX(3px);
+  }
+  .nav-item.router-link-active {
+    background: #0b0f1f !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 18px rgba(11, 15, 31, 0.16);
+  }
+  .nav-item.router-link-active .nav-icon {
+    color: #f5c542 !important;
+  }
+  .nav-item.router-link-active .nav-label {
+    color: #ffffff !important;
+    font-weight: 700;
+  }
+
+  .sidebar-post-button {
+    box-shadow: 0 8px 22px rgba(218, 165, 32, 0.35);
+  }
+
+  /* Feed tab strip: sticky, glassy, gold indicator */
+  .desktop-layout .main-content .feed-tabs {
+    --background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .desktop-layout .main-content .feed-tab.active span {
+    color: #0b0f1f;
+    font-weight: 800;
+  }
+  .desktop-layout .main-content .feed-tab .tab-indicator {
+    height: 4px !important;
+    border-radius: 4px 4px 0 0 !important;
+    background: linear-gradient(90deg, #daa520, #f5c542) !important;
+  }
+}
+
+@media (min-width: 1024px) and (prefers-color-scheme: light) {
+  ion-app,
+  body {
+    background: #f3f4f9 !important;
+  }
+  .desktop-layout .main-content,
+  .desktop-layout .main-content ion-content {
+    background: #ffffff;
+  }
+}
+
+/* Comments / Replies modal sizing */
+ion-modal.comments-modal {
+  --width: 100%;
+  --height: 100%;
+}
+@media (min-width: 768px) {
+  ion-modal.comments-modal {
+    --width: 560px;
+    --height: min(720px, 88vh);
+    --border-radius: 22px;
+    --box-shadow: 0 24px 70px rgba(15, 20, 40, 0.28);
+  }
+}
+
+/* Share modal: bottom sheet on mobile, centered card on desktop */
+ion-modal.share-modal {
+  --width: 100%;
+  --height: auto;
+  --border-radius: 24px 24px 0 0;
+  align-items: flex-end;
+}
+@media (min-width: 768px) {
+  ion-modal.share-modal {
+    --width: 460px;
+    --border-radius: 24px;
+    --box-shadow: 0 24px 70px rgba(15, 20, 40, 0.28);
+    align-items: center;
+  }
+}
+
+/* Find users modal sizing */
+ion-modal.find-users-modal { --width: 100%; --height: 100%; }
+@media (min-width: 768px) {
+  ion-modal.find-users-modal {
+    --width: 520px;
+    --height: min(640px, 86vh);
+    --border-radius: 22px;
+    --box-shadow: 0 24px 70px rgba(15, 20, 40, 0.28);
+  }
+}
+
+/* Post Composer modal sizing */
+ion-modal.post-composer-modal { --width: 100%; --height: 100%; }
+@media (min-width: 768px) {
+  ion-modal.post-composer-modal {
+    --width: 580px;
+    --height: min(560px, 86vh);
+    --border-radius: 22px;
+    --box-shadow: 0 24px 70px rgba(15, 20, 40, 0.28);
+  }
+}

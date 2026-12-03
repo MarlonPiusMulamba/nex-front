@@ -1,46 +1,52 @@
 <template>
-  <ion-modal :is-open="isOpen" @did-dismiss="closeModal">
-    <ion-header>
-      <ion-toolbar>
+  <ion-modal :is-open="isOpen" @did-dismiss="closeModal" class="post-composer-modal">
+    <ion-header class="ion-no-border composer-header">
+      <ion-toolbar class="composer-toolbar">
         <ion-buttons slot="start">
-          <ion-button @click="closeModal" color="medium">Cancel</ion-button>
+          <button type="button" class="composer-close-btn" @click="closeModal" aria-label="Cancel">
+            <ion-icon :icon="close"></ion-icon>
+          </button>
         </ion-buttons>
-        <ion-title>{{ modalTitle }}</ion-title>
+        <ion-title class="composer-title">{{ modalTitle }}</ion-title>
         <ion-buttons slot="end">
-          <ion-button 
-            @click="submitPost" 
-            :disabled="!canSubmit || isPosting"
-            :strong="true"
-            color="primary">
-            {{ isPosting ? 'Posting...' : 'Post' }}
-          </ion-button>
+          <button
+            type="button"
+            class="composer-post-pill"
+            @click="submitPost"
+            :disabled="!canSubmit || isPosting">
+            <ion-spinner v-if="isPosting" name="crescent"></ion-spinner>
+            <span v-else>Post</span>
+          </button>
         </ion-buttons>
       </ion-toolbar>
     </ion-header>
-    <ion-content class="ion-padding">
+    <ion-content class="ion-padding composer-body">
       <div class="compose-container">
         <div v-if="targetFraternity" class="fraternity-target-badge">
           🛡 Posting to {{ targetFraternity.name }}
         </div>
         <div class="compose-input full-width">
             <!-- Standard Post Inputs (Hidden in specialized modes) -->
-            <template v-if="!showPollCreator && !showAMACreator && !showAudioSpaceCreator">
-              <ion-textarea 
-                v-model="postContent" 
-                placeholder="What's happening?" 
-                class="composer-textarea"
-                :auto-grow="true"
-                rows="4"
-                maxlength="1000"
-                @input="handlePostInput"
-                @focus="lastFocusedField = 'postContent'">
-              </ion-textarea>
+            <div v-if="!showPollCreator && !showAMACreator && !showAudioSpaceCreator" class="composer-author-row">
+              <img :src="userAvatar ? getImageUrl(userAvatar) : '/nexgo-logo.png'" class="composer-user-avatar" alt="You" />
+              <div class="composer-textarea-wrap">
+                <ion-textarea 
+                  v-model="postContent" 
+                  placeholder="What's happening?" 
+                  class="composer-textarea"
+                  :auto-grow="true"
+                  rows="4"
+                  maxlength="1000"
+                  @input="handlePostInput"
+                  @focus="lastFocusedField = 'postContent'">
+                </ion-textarea>
 
-              <div v-if="isAnonymous" class="anonymous-indicator">
-                <ion-icon :icon="skull"></ion-icon>
-                <span>Posting as {{ ghostName || 'Anonymous Ghost' }}</span>
+                <div v-if="isAnonymous" class="anonymous-indicator">
+                  <ion-icon :icon="skull"></ion-icon>
+                  <span>Posting as {{ ghostName || 'Anonymous Ghost' }}</span>
+                </div>
               </div>
-            </template>
+            </div>
           
             <!-- Media Previews (Visible in standard post mode) -->
             <div v-if="mediaPreviews.length && !showPollCreator && !showAMACreator && !showAudioSpaceCreator" class="preview-grid" :class="`count-${mediaPreviews.length}`">
@@ -181,7 +187,7 @@
           <div v-if="showAudioSpaceCreator" class="audio-space-creator">
             <div class="space-creator-header">
               <span class="space-creator-icon">📻</span>
-              <span class="space-creator-title">Start a NexFi Talk</span>
+              <span class="space-creator-title">Start a NexGo Talk</span>
             </div>
             
             <ion-item lines="none" class="space-input-item">
@@ -370,7 +376,7 @@ export default {
     modalTitle() {
       if (this.showPollCreator) return 'Create Poll';
       if (this.showAMACreator) return 'Host AMA';
-      if (this.showAudioSpaceCreator) return 'Start NexFi Talk';
+      if (this.showAudioSpaceCreator) return 'Start NexGo Talk';
       return 'New Post';
     },
     canPost() {
@@ -824,15 +830,16 @@ export default {
 <style scoped>
 .compose-container {
   display: flex;
-  flex-direction: column; /* Changed from row to column for better mobile layout */
+  flex-direction: column;
+  min-height: 100%;
   gap: 12px;
 }
 
-/* Avatar styles removed */
-
 .compose-input {
   flex: 1;
-  width: 100%; /* Ensure full width */
+  display: flex;
+  flex-direction: column;
+  width: 100%;
 }
 
 .composer-textarea {
@@ -892,11 +899,14 @@ export default {
 
 .compose-toolbar {
   display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--ion-border-color, #eff3f4);
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid rgba(15, 20, 40, 0.06);
   padding-top: 12px;
-  margin-top: 8px;
-  gap: 12px;
+  margin-top: auto;
+  gap: 10px;
 }
 
 .toolbar-actions {
@@ -907,65 +917,36 @@ export default {
 }
 
 .toolbar-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #f0f2f5;
+  background: #f3f4f9;
   border: 1px solid transparent;
-  padding: 6px 12px;
-  border-radius: 20px;
+  padding: 7px 12px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 600;
-  transition: all 0.2s ease;
+  transition: all 0.18s ease;
   cursor: pointer;
-  color: #536471;
+  color: #0b0f1f;
 }
 
 .toolbar-btn ion-icon {
-  font-size: 18px;
+  font-size: 17px;
+  color: #b8860b;
 }
 
 .toolbar-btn:hover {
-  background: #e8e9eb;
+  background: rgba(218, 165, 32, 0.14);
   transform: translateY(-1px);
 }
 
 .toolbar-btn.active {
-  background: rgba(var(--ion-color-primary-rgb), 0.1);
-  color: var(--ion-color-primary);
-  border-color: rgba(var(--ion-color-primary-rgb), 0.2);
+  background: #0b0f1f;
+  color: #ffffff;
 }
-
-.btn-emoji {
-  color: #ffb000;
-}
-.btn-emoji:hover {
-  background-color: rgba(255, 176, 0, 0.1);
-}
-
-.btn-media {
-  color: #1d9bf0;
-}
-.btn-media:hover {
-  background-color: rgba(29, 155, 240, 0.1);
-}
-
-.btn-poll {
-  color: #f91880;
-}
-.btn-poll:hover {
-  background-color: rgba(249, 24, 128, 0.1);
-}
-
-.btn-ama {
-  color: #3b82f6;
-}
-.btn-ama:hover {
-  background-color: rgba(18, 8, 161, 0.1);
-}
-
-.btn-space {
-  color: #3b82f6;
+.toolbar-btn.active ion-icon {
+  color: #f5c542;
 }
 .btn-space:hover {
   background-color: rgba(18, 8, 161, 0.1);
@@ -1398,5 +1379,85 @@ body.dark .pc-dur-pill { border-color: #374151; color: #9ca3af; }
   color: #888;
   margin: 4px 0 0 0;
   font-style: italic;
+}
+
+/* ── Modern NexGo Composer Polish ── */
+.composer-toolbar {
+  --background: #fff;
+  --min-height: 54px;
+  border-bottom: 1px solid rgba(15, 20, 40, 0.06);
+  padding: 0 8px;
+}
+.composer-title {
+  font-weight: 800;
+  font-size: 17px;
+  color: #0b0f1f;
+  text-align: center;
+}
+.composer-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: #f3f4f9;
+  color: #0b0f1f;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.composer-close-btn:hover { background: #e8eaf2; }
+.composer-post-pill {
+  height: 36px;
+  min-width: 78px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #daa520, #f5c542);
+  color: #1a1405;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(218, 165, 32, 0.32);
+  transition: transform .12s, opacity .15s;
+}
+.composer-post-pill:active { transform: scale(0.96); }
+.composer-post-pill:disabled { opacity: 0.42; box-shadow: none; cursor: default; }
+.composer-post-pill ion-spinner { width: 16px; height: 16px; color: #1a1405; }
+.composer-body { --background: #fff; }
+.composer-author-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.composer-user-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  margin-top: 4px;
+  border: 1.5px solid rgba(218, 165, 32, 0.25);
+  background: #f3f4f9;
+}
+.composer-textarea-wrap { flex: 1; min-width: 0; }
+.composer-textarea-wrap .composer-textarea {
+  font-size: 17px;
+  line-height: 1.45;
+  min-height: 220px;
+  --padding-top: 6px;
+}
+.compose-input .toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(15, 20, 40, 0.06);
 }
 </style>

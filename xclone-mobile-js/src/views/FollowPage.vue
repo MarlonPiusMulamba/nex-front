@@ -923,10 +923,12 @@ export default {
   height: 36px;
   font-weight: 700;
   --border-radius: 20px;
-  --background: var(--ion-color-primary, #daa520);
-  --color: #ffffff;
+  --background: #0b0f1f;
+  --background-activated: #151c35;
+  --background-hover: #151c35;
+  --color: #f5c542;
   --border-width: 0;
-  box-shadow: 0 2px 8px rgba(218, 165, 32, 0.2);
+  box-shadow: 0 4px 12px rgba(11, 15, 31, 0.16);
 }
 
 .follow-btn[fill="outline"] {

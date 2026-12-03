@@ -1,17 +1,20 @@
 <template>
   <ion-page>
     <ion-header :translucent="true" class="ion-no-border">
-      <ion-toolbar>
+      <ion-toolbar class="feed-top-toolbar">
         <ion-buttons slot="start">
           <ion-button @click="goToProfile">
-            <img src="/logo.png" class="header-logo-img" alt="NexFi" style="border-radius: 0; object-fit: contain; background: transparent; box-shadow: none;" />
+            <img src="/nexgo-logo.png" class="header-logo-img" alt="NexGo" style="border-radius: 0; object-fit: contain; background: transparent; box-shadow: none;" />
           </ion-button>
         </ion-buttons>
-        <ion-title class="feed-title">NexFi</ion-title>
+        <ion-title class="feed-title">NexGo</ion-title>
         <ion-buttons slot="end">
-          <ion-button @click="showHeaderActionSheet = true">
+          <ion-button @click="$router.push('/tabs/notifications')" aria-label="Alerts">
+            <ion-icon :icon="notificationsOutline"></ion-icon>
+          </ion-button>
+          <ion-button @click="showHeaderActionSheet = true" aria-label="Menu">
             <ion-icon :icon="ellipsisVertical"></ion-icon>
-            <span v-if="notificationPermission !== 'granted'" class="perm-badge">!</span>
+            <span v-if="notificationPermission !== 'granted'" class="perm-badge"></span>
           </ion-button>
         </ion-buttons>
       </ion-toolbar>
@@ -617,23 +620,22 @@
       </ion-modal>
 
       <!-- Comments Modal -->
-      <ion-modal :is-open="showCommentsModal" @did-dismiss="closeComments">
-        <ion-header>
-          <ion-toolbar>
+      <ion-modal :is-open="showCommentsModal" @did-dismiss="closeComments" class="comments-modal">
+        <ion-header class="ion-no-border">
+          <ion-toolbar class="comments-toolbar">
             <ion-buttons slot="start">
-              <ion-button @click="closeComments" color="medium">Close</ion-button>
+              <ion-button @click="closeComments" color="dark" aria-label="Close">
+                <ion-icon :icon="close" slot="icon-only"></ion-icon>
+              </ion-button>
             </ion-buttons>
-            <ion-title>Comments</ion-title>
+            <ion-title>Replies</ion-title>
           </ion-toolbar>
         </ion-header>
-        <ion-content class="ion-padding">
+        <ion-content class="ion-padding comments-content">
           <div v-if="loadingComments" class="loading-container">
             <ion-spinner></ion-spinner>
           </div>
           <div v-else>
-            <div v-if="comments.length === 0" class="empty-state">
-              <p>No comments yet. Be the first to comment.</p>
-            </div>
             <div v-if="activeCommentPost" class="context-post">
               <div class="post-item">
                 <div class="post-avatar" @click="openProfile(activeCommentPost)">
@@ -691,6 +693,11 @@
                   </div>
                 </div>
               </div>
+            </div>
+            <div v-if="!loadingComments && comments.length === 0" class="comments-empty">
+              <div class="comments-empty-emoji">💬</div>
+              <div class="comments-empty-title">No replies yet</div>
+              <div class="comments-empty-sub">Be the first to say something.</div>
             </div>
             <div class="comments-list">
               <div 
@@ -756,65 +763,170 @@
             </div>
           </div>
         </ion-content>
-        <ion-footer>
-          <ion-toolbar>
-            <div class="comment-input-row">
-              <ion-textarea
-                v-model="newComment"
-                placeholder="Add a comment"
-                :auto-grow="true"
-                :rows="1"
-                class="comment-textarea"
-                ref="commentInput"
-              ></ion-textarea>
-              <input 
-                type="file" 
-                accept="image/*,video/*"
-                @change="onCommentMediaChange"
-                ref="commentFileInput"
-                style="display: none;"
-              />
-              <ion-button fill="clear" size="small" @click="$refs.commentFileInput.click()">
-                <ion-icon :icon="image"></ion-icon>
-              </ion-button>
-              <div v-if="commentMediaPreview" class="comment-preview">
-                <img v-if="commentMedia && commentMedia.type==='image'" :src="commentMediaPreview" class="comment-preview-img" alt="Preview"/>
-                <VideoPlayer v-else-if="commentMedia && commentMedia.type==='video'" :src="commentMediaPreview" :poster="commentMedia.thumbnail || ''" />
-                <ion-button 
-                  fill="clear" 
-                  size="small" 
-                  class="remove-img-btn"
-                  @click.stop="removeCommentMedia">
-                  <ion-icon :icon="close"></ion-icon>
-                </ion-button>
-              </div>
-              <ion-button 
-                fill="clear" 
-                size="small" 
-                :disabled="(!newComment.trim() && !commentMedia) || postingComment"
-                @click="submitComment">
-                <ion-spinner v-if="postingComment" name="crescent"></ion-spinner>
-                <span v-else>Post</span>
-              </ion-button>
+        <ion-footer class="ion-no-border comments-footer">
+          <div class="composer">
+            <div v-if="activeCommentPost" class="composer-replying">
+              Replying to <strong>@{{ truncateUsername(activeCommentPost.username) }}</strong>
             </div>
-          </ion-toolbar>
+            <div v-if="commentMediaPreview" class="comment-preview">
+              <img v-if="commentMedia && commentMedia.type==='image'" :src="commentMediaPreview" class="comment-preview-img" alt="Preview"/>
+              <VideoPlayer v-else-if="commentMedia && commentMedia.type==='video'" :src="commentMediaPreview" :poster="commentMedia.thumbnail || ''" />
+              <button type="button" class="composer-remove-media" @click.stop="removeCommentMedia" aria-label="Remove attachment">
+                <ion-icon :icon="close"></ion-icon>
+              </button>
+            </div>
+            <div class="composer-row">
+              <img :src="userAvatar ? getImageUrl(userAvatar) : '/nexgo-logo.png'" class="composer-avatar" alt="You" />
+              <div class="composer-field">
+                <ion-textarea
+                  v-model="newComment"
+                  placeholder="Write your reply…"
+                  :auto-grow="true"
+                  :rows="1"
+                  class="comment-textarea"
+                  ref="commentInput"
+                ></ion-textarea>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  @change="onCommentMediaChange"
+                  ref="commentFileInput"
+                  style="display: none;"
+                />
+                <button type="button" class="composer-attach" @click="$refs.commentFileInput.click()" aria-label="Attach photo or video">
+                  <ion-icon :icon="image"></ion-icon>
+                </button>
+              </div>
+              <button
+                type="button"
+                class="composer-send"
+                :disabled="(!newComment.trim() && !commentMedia) || postingComment"
+                @click="submitComment"
+              >
+                <ion-spinner v-if="postingComment" name="crescent"></ion-spinner>
+                <span v-else>Reply</span>
+              </button>
+            </div>
+          </div>
         </ion-footer>
       </ion-modal>
     </ion-content>
 
-    <ion-action-sheet
-      :is-open="showHeaderActionSheet"
-      @didDismiss="showHeaderActionSheet = false"
-      header="Feed Actions"
-      :buttons="headerActionButtons"
-    ></ion-action-sheet>
+    <ion-modal :is-open="showHeaderActionSheet" @did-dismiss="showHeaderActionSheet = false" class="share-modal">
+      <div class="nx-menu-sheet">
+        <div class="share-grabber"></div>
+        <div class="nx-menu-head">
+          <div class="nx-menu-user" @click="menuNav('/tabs/profile')">
+            <img :src="userAvatar ? getImageUrl(userAvatar) : '/nexgo-logo.png'" class="nx-menu-avatar" alt="" />
+            <div>
+              <div class="nx-menu-name">{{ username || 'NexGo User' }}</div>
+              <div class="nx-menu-handle">@{{ username || 'user' }} · View profile</div>
+            </div>
+          </div>
+          <button type="button" class="share-x" @click="showHeaderActionSheet = false" aria-label="Close">
+            <ion-icon :icon="close"></ion-icon>
+          </button>
+        </div>
 
-    <ion-action-sheet
-      :is-open="showShareActionSheet"
-      @didDismiss="showShareActionSheet = false"
-      header="Share Post"
-      :buttons="shareActionSheetButtons"
-    ></ion-action-sheet>
+        <div class="nx-menu-grid">
+          <button type="button" class="nx-menu-tile" @click="menuNav('/tabs/profile')">
+            <span class="nx-tile-ico"><ion-icon :icon="personOutline"></ion-icon></span>
+            <span class="nx-tile-lbl">Profile</span>
+          </button>
+          <button type="button" class="nx-menu-tile" @click="menuNav('/tabs/notifications')">
+            <span class="nx-tile-ico"><ion-icon :icon="notificationsOutline"></ion-icon></span>
+            <span class="nx-tile-lbl">Alerts</span>
+          </button>
+          <button type="button" class="nx-menu-tile" @click="menuNav('/tabs/talks')">
+            <span class="nx-tile-ico"><ion-icon :icon="videocamOutline"></ion-icon></span>
+            <span class="nx-tile-lbl">Talks</span>
+          </button>
+          <button type="button" class="nx-menu-tile" @click="menuNav('/tabs/fraternity')">
+            <span class="nx-tile-ico"><ion-icon :icon="shieldOutline"></ion-icon></span>
+            <span class="nx-tile-lbl">Club</span>
+          </button>
+        </div>
+
+        <div class="nx-menu-list">
+          <button type="button" class="nx-menu-row" @click="menuNav('/tabs/notices')">
+            <ion-icon :icon="megaphoneOutline" class="nx-row-ico"></ion-icon>
+            <span>Notice Boards</span>
+            <ion-icon :icon="chevronForwardOutline" class="nx-row-arrow"></ion-icon>
+          </button>
+          <button type="button" class="nx-menu-row" @click="showHeaderActionSheet = false; refreshFeed(null, true)">
+            <ion-icon :icon="refresh" class="nx-row-ico"></ion-icon>
+            <span>Refresh Feed</span>
+            <ion-icon :icon="chevronForwardOutline" class="nx-row-arrow"></ion-icon>
+          </button>
+          <button v-if="canInstallNexGo" type="button" class="nx-menu-row" @click="showHeaderActionSheet = false; installPWA('nexfi')">
+            <ion-icon :icon="downloadOutline" class="nx-row-ico"></ion-icon>
+            <span>Install NexGo App</span>
+            <ion-icon :icon="chevronForwardOutline" class="nx-row-arrow"></ion-icon>
+          </button>
+          <button type="button" class="nx-menu-row nx-menu-row--danger" @click="showHeaderActionSheet = false; logout()">
+            <ion-icon :icon="logOut" class="nx-row-ico"></ion-icon>
+            <span>Sign Out</span>
+            <ion-icon :icon="chevronForwardOutline" class="nx-row-arrow"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </ion-modal>
+
+    <ion-modal :is-open="showShareSheet" @did-dismiss="showShareSheet = false" class="share-modal">
+      <div class="share-sheet" v-if="sharePostData">
+        <div class="share-grabber"></div>
+        <div class="share-head">
+          <div class="share-title">Share post</div>
+          <button type="button" class="share-x" @click="showShareSheet = false" aria-label="Close">
+            <ion-icon :icon="close"></ion-icon>
+          </button>
+        </div>
+
+        <div class="share-preview">
+          <img :src="getImageUrl(sharePostData.profile_pic)" class="share-preview-avatar" alt="" @error="handleMediaError" />
+          <div class="share-preview-body">
+            <div class="share-preview-name">@{{ truncateUsername(sharePostData.username) }}</div>
+            <div class="share-preview-text">{{ sharePostData.content || 'Shared a post on NexGo' }}</div>
+          </div>
+        </div>
+
+        <div class="share-targets">
+          <button type="button" class="share-target" @click="shareTo('whatsapp')">
+            <span class="share-ico" style="background:#25D366"><ion-icon :icon="logoWhatsapp"></ion-icon></span>
+            <span class="share-lbl">WhatsApp</span>
+          </button>
+          <button type="button" class="share-target" @click="shareTo('telegram')">
+            <span class="share-ico" style="background:#229ED9"><ion-icon :icon="paperPlane"></ion-icon></span>
+            <span class="share-lbl">Telegram</span>
+          </button>
+          <button type="button" class="share-target" @click="shareTo('x')">
+            <span class="share-ico" style="background:#0f1419"><ion-icon :icon="logoTwitter"></ion-icon></span>
+            <span class="share-lbl">X</span>
+          </button>
+          <button type="button" class="share-target" @click="shareTo('facebook')">
+            <span class="share-ico" style="background:#1877F2"><ion-icon :icon="logoFacebook"></ion-icon></span>
+            <span class="share-lbl">Facebook</span>
+          </button>
+          <button type="button" class="share-target" @click="shareTo('email')">
+            <span class="share-ico" style="background:#6b7280"><ion-icon :icon="mailOutline"></ion-icon></span>
+            <span class="share-lbl">Email</span>
+          </button>
+          <button v-if="canNativeShare" type="button" class="share-target" @click="shareTo('native')">
+            <span class="share-ico" style="background:linear-gradient(135deg,#daa520,#f5c542);color:#1a1405"><ion-icon :icon="shareSocialOutline"></ion-icon></span>
+            <span class="share-lbl">More</span>
+          </button>
+        </div>
+
+        <div class="share-link-row">
+          <ion-icon :icon="linkOutline" class="share-link-ico"></ion-icon>
+          <span class="share-link-text">{{ shareFrontendUrl }}</span>
+          <button type="button" class="share-copy" :class="{ done: shareCopied }" @click="copyShareLink">
+            <ion-icon v-if="shareCopied" :icon="checkmarkCircle"></ion-icon>
+            <span>{{ shareCopied ? 'Copied' : 'Copy' }}</span>
+          </button>
+        </div>
+      </div>
+    </ion-modal>
 
     <!-- Audio Space Modal -->
     <AudioSpaceModal
@@ -859,7 +971,7 @@ import {
   add, heart, heartOutline, chatbubbleOutline, shareOutline, sunny, moon, 
   ellipsisHorizontal, ellipsisVertical, repeat, refresh, image, close, chatbubbles, logOut,
   alertCircle, remove, arrowBack, notificationsCircleOutline, downloadOutline, phonePortraitOutline,
-  chevronForwardOutline
+  chevronForwardOutline, notificationsOutline, personOutline, videocamOutline, shieldOutline, megaphoneOutline, logoWhatsapp, paperPlane, logoTwitter, logoFacebook, mailOutline, linkOutline, shareSocialOutline, checkmarkCircle
 } from 'ionicons/icons';
 import axios from 'axios';
 import VideoPlayer from '@/components/VideoPlayer.vue';
@@ -900,7 +1012,7 @@ export default {
       add, heart, heartOutline, chatbubbleOutline, shareOutline, sunny, moon, 
       ellipsisHorizontal, ellipsisVertical, repeat, refresh, image, close, chatbubbles, logOut,
       alertCircle, remove, arrowBack, notificationsCircleOutline, downloadOutline, phonePortraitOutline,
-      chevronForwardOutline,
+      chevronForwardOutline, notificationsOutline, personOutline, videocamOutline, shieldOutline, megaphoneOutline, logoWhatsapp, paperPlane, logoTwitter, logoFacebook, mailOutline, linkOutline, shareSocialOutline, checkmarkCircle,
       theme: window.theme || 'light',
       defaultAvatar: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23cbd5e0"%3E%3Cpath d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/%3E%3C/svg%3E',
       recentNotices: [],
@@ -976,6 +1088,11 @@ export default {
       
       // Share action sheet
       showShareActionSheet: false,
+      showShareSheet: false,
+      sharePostData: null,
+      shareFrontendUrl: '',
+      shareBackendUrl: '',
+      shareCopied: false,
       shareActionSheetButtons: [],
       expandedPosts: {}, // Track which posts are expanded
       
@@ -992,8 +1109,47 @@ export default {
     };
   },
   computed: {
+    canNativeShare() { return typeof navigator !== 'undefined' && !!navigator.share; },
+    canInstallNexGo() {
+      return !(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone);
+    },
     headerActionButtons() {
       const buttons = [
+        {
+          text: 'My Profile',
+          icon: personOutline,
+          handler: () => {
+            this.$router.push('/tabs/profile');
+          }
+        },
+        {
+          text: 'Alerts & Notifications',
+          icon: notificationsOutline,
+          handler: () => {
+            this.$router.push('/tabs/notifications');
+          }
+        },
+        {
+          text: 'Talks & Spaces',
+          icon: videocamOutline,
+          handler: () => {
+            this.$router.push('/tabs/talks');
+          }
+        },
+        {
+          text: 'Fraternity / Club',
+          icon: shieldOutline,
+          handler: () => {
+            this.$router.push('/tabs/fraternity');
+          }
+        },
+        {
+          text: 'Notice Boards',
+          icon: megaphoneOutline,
+          handler: () => {
+            this.$router.push('/tabs/notices');
+          }
+        },
         {
           text: 'Refresh Feed',
           icon: refresh,
@@ -1016,7 +1172,7 @@ export default {
 
       if (!isStandalone) {
         buttons.push({
-          text: 'Install NexFi App',
+          text: 'Install NexGo App',
           icon: isIOS ? phonePortraitOutline : downloadOutline,
           handler: () => {
             this.installPWA('nexfi');
@@ -1398,8 +1554,8 @@ export default {
 
     truncateUsername(username) {
       if (!username) return '';
-      if (username.length <= 3) return username;
-      return username.substring(0, 3) + '...';
+      if (username.length <= 14) return username;
+      return username.substring(0, 14) + '…';
     },
     async loadMorePosts(ev) {
       if (this.loadingMore || !this.hasMorePosts) {
@@ -2477,9 +2633,9 @@ export default {
       if (!c) return;
       
       const shareUrl = `${window.location.origin}/tabs/feed?comment=${c.id}`;
-      const fullText = `${c.content || 'Check out this comment on NexFi!'}\n\n🔗 ${shareUrl}`;
+      const fullText = `${c.content || 'Check out this comment on NexGo!'}\n\n🔗 ${shareUrl}`;
       const shareData = {
-        title: `NexFi - Comment by @${c.username}`,
+        title: `NexGo - Comment by @${c.username}`,
         text: fullText,
         url: shareUrl
       };
@@ -2512,75 +2668,66 @@ export default {
       }
     },
     
-    async share(post) {
+    share(post) {
       if (!post) return;
-      
-      // Determine base URL: use production frontend in native/production, else current origin
       const isNative = window?.location?.protocol === 'capacitor:' || window?.location?.protocol === 'ionic:' || typeof window.Capacitor !== 'undefined';
-      const frontendBase = isNative ? 'https://nex-front.vercel.app' : window.location.origin;
-      
-      // Frontend deep-link URL – this is what gets shared
-      const frontendUrl = `${frontendBase}/tabs/feed?post=${post.post_id}`;
-      
-      // Backend share URL for rich OG/Twitter card previews (WhatsApp, Facebook, etc.)
-      const backendShareUrl = `${this.API_URL}/share/post/${post.post_id}`;
-      
-      const shareData = {
-        title: `NexFi - Post by @${post.username}`,
-        text: post.content || 'Check out this post on NexFi!',
-        url: frontendUrl  // Use frontend URL so recipients open the post in the app
-      };
+      const frontendBase = 'https://go.nexfi.org.uk';
+      this.sharePostData = post;
+      this.shareFrontendUrl = `${frontendBase}/tabs/feed?post=${post.post_id}`;
+      this.shareBackendUrl = `${this.API_URL}/share/post/${post.post_id}`;
+      this.shareCopied = false;
+      this.showShareSheet = true;
+    },
 
-      // Check if native share is available
-      if (navigator.share) {
+    async shareTo(target) {
+      const post = this.sharePostData;
+      if (!post) return;
+      const text = post.content || 'Check out this post on NexGo!';
+      const richUrl = this.shareBackendUrl;
+      const enc = encodeURIComponent;
+      let url = '';
+      if (target === 'whatsapp') url = `https://wa.me/?text=${enc(text + '\n\n' + richUrl)}`;
+      else if (target === 'telegram') url = `https://t.me/share/url?url=${enc(richUrl)}&text=${enc(text)}`;
+      else if (target === 'x') url = `https://twitter.com/intent/tweet?text=${enc(text.slice(0, 220))}&url=${enc(this.shareFrontendUrl)}`;
+      else if (target === 'facebook') url = `https://www.facebook.com/sharer/sharer.php?u=${enc(richUrl)}`;
+      else if (target === 'email') url = `mailto:?subject=${enc('NexGo - Post by @' + post.username)}&body=${enc(text + '\n\n' + this.shareFrontendUrl)}`;
+      else if (target === 'native' && navigator.share) {
         try {
-          await navigator.share(shareData);
-          console.log('✅ Post shared successfully');
+          await navigator.share({ title: `NexGo - Post by @${post.username}`, text, url: this.shareFrontendUrl });
+          this.showShareSheet = false;
         } catch (err) {
-          if (err.name !== 'AbortError') {
-            console.error('❌ Share failed:', err);
-          }
+          if (err?.name !== 'AbortError') console.error('Share failed:', err);
         }
-      } else {
-        // Fallback: Show action sheet with share options
-        const buttons = [
-          {
-            text: 'Share to WhatsApp',
-            icon: 'logo-whatsapp',
-            handler: () => {
-              // Use backend URL for WhatsApp for rich preview, with redirect param pointing to specific post
-              const whatsappText = encodeURIComponent(`${shareData.text}\n\n${backendShareUrl}`);
-              window.open(`https://wa.me/?text=${whatsappText}`, '_blank');
-            }
-          },
-          {
-            text: 'Copy Link',
-            icon: 'copy-outline',
-            handler: async () => {
-              try {
-                // Use frontend URL for clipboard (cleaner, user-friendly)
-                await navigator.clipboard.writeText(frontendUrl);
-                alert('🔗 Link copied to clipboard!');
-              } catch (err) {
-                console.error('❌ Failed to copy:', err);
-                alert('Unable to copy link');
-              }
-            }
-          },
-          {
-            text: 'Cancel',
-            role: 'cancel'
-          }
-        ];
-        
-        // Create and show action sheet
-        this.shareActionSheetButtons = buttons;
-        this.showShareActionSheet = true;
+        return;
+      }
+      if (url) {
+        window.open(url, target === 'email' ? '_self' : '_blank', 'noopener');
+        this.showShareSheet = false;
       }
     },
-    
+
+    async copyShareLink() {
+      try {
+        await navigator.clipboard.writeText(this.shareFrontendUrl);
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = this.shareFrontendUrl;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (__) {}
+        document.body.removeChild(ta);
+      }
+      this.shareCopied = true;
+      setTimeout(() => { this.shareCopied = false; }, 2000);
+    },
+
     toggleTheme() {
       this.$root.toggleTheme?.();
+    },
+
+    menuNav(path) {
+      this.showHeaderActionSheet = false;
+      this.$router.push(path);
     },
     
     async logout() {
@@ -2656,7 +2803,7 @@ export default {
 
     installPWA(target = 'nexfi') {
       const isBugema = target === 'bugema' || this.$route.path.includes('/bugema');
-      const appName = isBugema ? 'Bugema Notice Board' : 'NexFi App';
+      const appName = isBugema ? 'Bugema Notice Board' : 'NexGo App';
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
 
       try {
@@ -2665,13 +2812,13 @@ export default {
           manifestTag.setAttribute('href', isBugema ? '/manifest-bugema.json' : '/manifest.json');
         }
         const favicon = document.getElementById('app-favicon') || document.querySelector("link[rel*='icon']");
-        if (favicon) favicon.href = isBugema ? '/bugema-logo.png' : '/logo.png';
+        if (favicon) favicon.href = isBugema ? '/bugema-logo.png' : '/nexgo-logo.png';
 
         const appleIcon = document.getElementById('app-apple-touch-icon') || document.querySelector("link[rel='apple-touch-icon']");
-        if (appleIcon) appleIcon.href = isBugema ? '/bugema-logo.png' : '/logo.png';
+        if (appleIcon) appleIcon.href = isBugema ? '/bugema-logo.png' : '/nexgo-logo.png';
 
         const appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
-        if (appleTitle) appleTitle.setAttribute('content', isBugema ? 'Bugema Notice' : 'NexFi');
+        if (appleTitle) appleTitle.setAttribute('content', isBugema ? 'Bugema Notice' : 'NexGo');
       } catch (_) {}
       
       const promptEvent = this.deferredPrompt || window._pwaInstallPrompt;
@@ -2786,7 +2933,7 @@ export default {
     });
 
     window.addEventListener('appinstalled', () => {
-      console.log('🚀 NexFi app was installed!');
+      console.log('🚀 NexGo app was installed!');
       this.deferredPrompt = null;
     });
 
@@ -2997,27 +3144,23 @@ ion-toolbar {
 }
 
 .gold-fab {
-  --background: linear-gradient(135deg, #daa520 0%, #ffd700 100%);
-  --background-activated: #b8860b;
-  --background-hover: #ffd700;
-  --color: #000;
-  --box-shadow: 0 4px 12px rgba(218, 165, 32, 0.4);
+  --border-radius: 18px;
+  --background: linear-gradient(135deg, #0b0f1f 0%, #1b2442 100%);
+  --background-activated: #151c35;
+  --background-hover: #1b2442;
+  --color: #f5c542;
+  --box-shadow: 0 10px 26px rgba(11, 15, 31, 0.32);
 }
 
 .perm-badge {
   position: absolute;
-  top: 0;
-  right: 0;
-  background: #ff4961;
-  color: white;
+  top: 6px;
+  right: 6px;
+  background: #daa520;
   border-radius: 50%;
-  width: 14px;
-  height: 14px;
-  font-size: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid white;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #fff;
 }
 
 .header-logo-img {
@@ -3073,11 +3216,12 @@ ion-toolbar {
 .tab-indicator {
   position: absolute;
   bottom: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: var(--ion-color-primary, #daa520);
-  border-radius: 4px 4px 0 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 3.5px;
+  background: linear-gradient(90deg, #daa520, #f5c542);
+  border-radius: 999px;
   opacity: 0;
   transition: opacity 0.2s;
 }
@@ -3116,8 +3260,8 @@ ion-toolbar {
 /* Post Item */
 .post-item {
   display: flex;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--ion-border-color, #eff3f4);
+  padding: 15px 16px;
+  border-bottom: 1px solid rgba(15, 20, 40, 0.06);
   transition: background-color var(--nx-dur-fast, 0.15s) ease;
 }
 
@@ -3131,11 +3275,12 @@ ion-toolbar {
 }
 
 .avatar-img {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  box-shadow: var(--nx-shadow-sm);
+  border: 1.5px solid rgba(218, 165, 32, 0.22);
+  box-shadow: 0 2px 8px rgba(15, 20, 40, 0.06);
 }
 
 .post-content-wrapper {
@@ -3266,8 +3411,8 @@ ion-toolbar {
   margin: 8px 0;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid var(--ion-border-color, rgba(0, 0, 0, 0.08));
-  background: #080c10;
+  border: 1px solid rgba(15, 20, 40, 0.06);
+  background: transparent;
 }
 
 .media-img {
@@ -3287,7 +3432,7 @@ ion-toolbar {
 .media-grid.count-1 {
   grid-template-columns: 1fr;
   width: 100%;
-  background: #080c10;
+  background: transparent;
 }
 
 .media-grid.count-1 .media-item {
@@ -3327,10 +3472,11 @@ ion-toolbar {
 }
 
 .media-grid:not(.count-1) .media-item img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  object-fit: cover !important;
+  display: block !important;
 }
 
 /* VideoPlayer fills the media-item cell */
@@ -4097,4 +4243,111 @@ ion-toolbar {
   flex-shrink: 0;
   margin-left: 8px;
 }
+
+/* ── Comments / Replies modal (friendly redesign) ── */
+.comments-toolbar { --background: #fff; --min-height: 52px; border-bottom: 1px solid rgba(15,20,40,0.06); }
+.comments-toolbar ion-title { font-weight: 800; font-size: 17px; text-align: center; padding: 0 56px; }
+.comments-content { --background: #fff; }
+
+.comments-content .context-post { margin-bottom: 4px; padding-bottom: 10px; border-bottom: 1px solid rgba(15,20,40,0.07); }
+
+.comments-empty { text-align: center; padding: 36px 16px 28px; }
+.comments-empty-emoji { font-size: 38px; margin-bottom: 6px; }
+.comments-empty-title { font-size: 17px; font-weight: 800; color: #0b0f1f; }
+.comments-empty-sub { font-size: 14px; color: #6b7280; margin-top: 4px; }
+
+.comments-content .comment-card {
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(15,20,40,0.05);
+}
+.comments-content .comment-text { font-size: 15px; line-height: 1.4; }
+
+.comments-footer { background: #fff; box-shadow: 0 -6px 20px rgba(15,20,40,0.06); }
+.composer { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: #fff; }
+.composer-replying { font-size: 13px; color: #6b7280; margin: 0 0 8px 46px; }
+.composer-replying strong { color: #b8860b; font-weight: 700; }
+.composer-row { display: flex; align-items: flex-end; gap: 10px; }
+.composer-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex-shrink: 0; margin-bottom: 4px; background: #f1f2f6; }
+.composer-field {
+  flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 4px;
+  background: #f3f4f9; border: 1.5px solid transparent; border-radius: 22px;
+  padding: 6px 8px 6px 14px; transition: border-color .15s, background .15s;
+}
+.composer-field:focus-within { background: #fff; border-color: #daa520; }
+.composer-field .comment-textarea { --padding-top: 6px; --padding-bottom: 6px; --padding-start: 0; --padding-end: 0; min-height: 32px; max-height: 120px; font-size: 15px; }
+.composer-attach {
+  background: none; border: none; width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; color: #b8860b; font-size: 20px; cursor: pointer;
+}
+.composer-attach:hover { background: rgba(218,165,32,0.15); }
+.composer-send {
+  flex-shrink: 0; height: 40px; min-width: 76px; padding: 0 18px; border: none; border-radius: 20px; margin-bottom: 2px;
+  background: linear-gradient(135deg, #daa520, #f5c542); color: #1a1405; font-weight: 800; font-size: 14px; cursor: pointer;
+  box-shadow: 0 4px 12px rgba(218,165,32,0.35); transition: transform .12s, opacity .15s;
+}
+.composer-send:active { transform: scale(0.96); }
+.composer-send:disabled { opacity: 0.45; box-shadow: none; cursor: default; }
+.composer-send ion-spinner { width: 18px; height: 18px; color: #1a1405; }
+.comments-footer .comment-preview { position: relative; display: inline-block; margin: 0 0 8px 46px; border-radius: 14px; overflow: hidden; }
+.comments-footer .comment-preview-img { max-height: 110px; border-radius: 14px; display: block; }
+.composer-remove-media {
+  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; border: none;
+  background: rgba(0,0,0,0.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+
+/* ── Share sheet ── */
+.share-sheet { padding: 8px 20px calc(20px + env(safe-area-inset-bottom)); background: #fff; }
+.share-grabber { width: 40px; height: 4px; border-radius: 4px; background: #d9dce5; margin: 4px auto 10px; }
+.share-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.share-title { font-size: 18px; font-weight: 800; color: #0b0f1f; }
+.share-x { width: 34px; height: 34px; border-radius: 50%; border: none; background: #f3f4f9; color: #0b0f1f; font-size: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.share-x:hover { background: #e8eaf2; }
+.share-preview { display: flex; gap: 10px; align-items: center; background: #f7f8fc; border: 1px solid rgba(15,20,40,0.06); border-radius: 16px; padding: 10px 12px; margin-bottom: 18px; }
+.share-preview-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: #e5e7ef; }
+.share-preview-body { min-width: 0; }
+.share-preview-name { font-weight: 800; font-size: 14px; color: #0b0f1f; }
+.share-preview-text { font-size: 13px; color: #5b6275; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.share-targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 14px 8px; margin-bottom: 20px; }
+.share-target { background: none; border: none; display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; padding: 0; }
+.share-ico { width: 54px; height: 54px; border-radius: 18px; color: #fff; font-size: 26px; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(15,20,40,0.14); transition: transform .15s; }
+.share-target:hover .share-ico { transform: translateY(-3px) scale(1.04); }
+.share-target:active .share-ico { transform: scale(0.94); }
+.share-lbl { font-size: 12px; font-weight: 600; color: #3b4254; }
+.share-link-row { display: flex; align-items: center; gap: 10px; background: #f3f4f9; border-radius: 16px; padding: 8px 8px 8px 14px; }
+.share-link-ico { font-size: 18px; color: #6b7280; flex-shrink: 0; }
+.share-link-text { flex: 1; min-width: 0; font-size: 13px; color: #5b6275; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-copy { flex-shrink: 0; display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 16px; border: none; border-radius: 12px; background: #0b0f1f; color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; transition: background .2s; }
+.share-copy.done { background: #16a34a; }
+
+/* ── NexGo Quick Menu Sheet ── */
+.nx-menu-sheet { padding: 8px 18px calc(20px + env(safe-area-inset-bottom)); background: #fff; }
+.nx-menu-head { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 16px; }
+.nx-menu-user { display: flex; align-items: center; gap: 11px; cursor: pointer; min-width: 0; }
+.nx-menu-avatar { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; border: 1.5px solid rgba(218,165,32,0.3); background: #f3f4f9; flex-shrink: 0; }
+.nx-menu-name { font-size: 15px; font-weight: 800; color: #0b0f1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-menu-handle { font-size: 12.5px; color: #6b7280; }
+.nx-menu-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+.nx-menu-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 12px 6px; border: none; border-radius: 16px; background: #f3f4f9; cursor: pointer;
+  transition: transform .15s, background .15s;
+}
+.nx-menu-tile:hover { background: rgba(218,165,32,0.14); transform: translateY(-2px); }
+.nx-tile-ico {
+  width: 38px; height: 38px; border-radius: 12px; background: #0b0f1f; color: #f5c542;
+  font-size: 19px; display: flex; align-items: center; justify-content: center;
+}
+.nx-tile-lbl { font-size: 12px; font-weight: 700; color: #0b0f1f; }
+.nx-menu-list { background: #f7f8fc; border-radius: 16px; overflow: hidden; border: 1px solid rgba(15,20,40,0.05); }
+.nx-menu-row {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 13px 14px;
+  background: transparent; border: none; border-bottom: 1px solid rgba(15,20,40,0.05);
+  font-size: 14.5px; font-weight: 600; color: #0b0f1f; cursor: pointer; text-align: left;
+}
+.nx-menu-row:last-child { border-bottom: none; }
+.nx-menu-row:hover { background: rgba(218,165,32,0.08); }
+.nx-row-ico { font-size: 19px; color: #b8860b; flex-shrink: 0; }
+.nx-menu-row span { flex: 1; }
+.nx-row-arrow { font-size: 16px; color: #9ca3af; }
+.nx-menu-row--danger, .nx-menu-row--danger .nx-row-ico { color: #dc2626; }
 </style>

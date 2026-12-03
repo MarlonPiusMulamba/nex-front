@@ -16,7 +16,7 @@
 
     <div v-else class="notice-list">
       <div 
-        v-for="notice in notices" 
+        v-for="notice in notices.slice(0, 3)" 
         :key="notice.id"
         class="notice-item"
         @click="goToNoticeBoard(notice.org_slug)"
@@ -24,9 +24,9 @@
         <div class="notice-meta">
           <img :src="notice.org_logo || defaultLogo" class="org-mini-pic" />
           <span class="org-name">{{ notice.org_name }}</span>
-          <ion-badge :color="getCategoryColor(notice.category)" class="cat-badge">
+          <span class="cat-badge" :class="notice.category === 'Urgent' ? 'cat-badge--urgent' : ''">
             {{ notice.category }}
-          </ion-badge>
+          </span>
         </div>
         <div class="notice-title">{{ notice.title }}</div>
       </div>
@@ -174,8 +174,8 @@ export default {
 }
 
 .notice-item:hover {
-  background: rgba(18, 8, 161, 0.05);
-  border-color: rgba(18, 8, 161, 0.2);
+  background: rgba(218, 165, 32, 0.08);
+  border-color: rgba(218, 165, 32, 0.25);
   transform: translateX(4px);
 }
 
@@ -205,9 +205,15 @@ export default {
 
 .cat-badge {
   font-size: 0.65rem;
-  padding: 2px 6px;
-  border-radius: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
   font-weight: 700;
+  background: #0b0f1f;
+  color: #f5c542;
+}
+.cat-badge--urgent {
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .notice-title {

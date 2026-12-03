@@ -415,50 +415,62 @@
     </ion-content>
 
     <!-- Search Users Modal -->
-    <ion-modal :is-open="showSearchModal" @will-present="onSearchModalWillPresent" @did-dismiss="closeSearchModal">
-      <ion-header>
-        <ion-toolbar>
-          <ion-buttons slot="start">
-            <ion-button @click="closeSearchModal">Cancel</ion-button>
-          </ion-buttons>
-          <ion-title>Find Users</ion-title>
-        </ion-toolbar>
-        <ion-toolbar>
-          <ion-searchbar 
-            v-model="userSearchQuery"
-            placeholder="Search by username or name..."
-            @ionInput="searchUsers($event)"
-            @ionChange="searchUsers($event)"
-            :debounce="150">
-          </ion-searchbar>
-        </ion-toolbar>
-      </ion-header>
-      <ion-content>
-        <div v-if="searchingUsers" class="loading-container">
-          <ion-spinner></ion-spinner>
-        </div>
-        
-        <div v-else-if="searchResults.length === 0" class="empty-search" style="text-align: center; padding: 40px 20px; color: #888;">
-          <ion-icon :icon="search" style="font-size: 44px; opacity: 0.4; margin-bottom: 12px;"></ion-icon>
-          <p v-if="userSearchQuery.trim()" style="font-size: 15px; font-weight: 500;">No users found matching "{{ userSearchQuery }}"</p>
-          <p v-else style="font-size: 15px; font-weight: 500;">No suggested users found</p>
+    <ion-modal :is-open="showSearchModal" @will-present="onSearchModalWillPresent" @did-dismiss="closeSearchModal" class="find-users-modal">
+      <div class="fu-wrap">
+        <div class="fu-head">
+          <div>
+            <div class="fu-title">New message</div>
+            <div class="fu-sub">Find someone to chat with</div>
+          </div>
+          <button type="button" class="fu-close" @click="closeSearchModal" aria-label="Close">&#10005;</button>
         </div>
 
-        <div 
-          v-for="user in searchResults" 
-          :key="user.user_id || user.id"
-          class="search-result-item"
-          @click="startNewChat(user)">
-          <img :src="getImageUrl(user.profile_pic)" class="result-avatar" alt="Avatar" />
-          <div class="result-info">
-            <div class="result-username">
-              {{ user.full_name || (user.first_name ? (user.first_name + ' ' + (user.last_name || '')).trim() : user.username) }}
-              <VerificationBadge :tier="user.verification_tier" />
-            </div>
-            <div class="result-handle">@{{ user.username }}</div>
-          </div>
+        <div class="fu-search">
+          <ion-icon :icon="search" class="fu-search-ico"></ion-icon>
+          <input
+            type="text"
+            class="fu-input"
+            v-model="userSearchQuery"
+            placeholder="Search by name or @username"
+            @input="searchUsers($event)"
+            autocomplete="off"
+          />
+          <button v-if="userSearchQuery" type="button" class="fu-clear" @click="userSearchQuery = ''; searchUsers({ detail: { value: '' }, target: { value: '' } })" aria-label="Clear">&#10005;</button>
         </div>
-      </ion-content>
+
+        <div class="fu-list">
+          <div v-if="searchingUsers" class="loading-container">
+            <ion-spinner></ion-spinner>
+          </div>
+
+          <div v-else-if="searchResults.length === 0" class="fu-empty">
+            <div class="fu-empty-emoji">🔎</div>
+            <div class="fu-empty-title" v-if="userSearchQuery.trim()">No one found</div>
+            <div class="fu-empty-title" v-else>No suggestions yet</div>
+            <div class="fu-empty-sub" v-if="userSearchQuery.trim()">Nobody matches “{{ userSearchQuery }}”. Check the spelling and try again.</div>
+            <div class="fu-empty-sub" v-else>Start typing a name to find people.</div>
+          </div>
+
+          <template v-else>
+            <div class="fu-section">{{ userSearchQuery.trim() ? 'Results' : 'Suggested' }}</div>
+            <div
+              v-for="user in searchResults"
+              :key="user.user_id || user.id"
+              class="fu-row"
+              @click="startNewChat(user)">
+              <img :src="getImageUrl(user.profile_pic)" class="fu-avatar" alt="" />
+              <div class="fu-info">
+                <div class="fu-name">
+                  {{ user.full_name || (user.first_name ? (user.first_name + ' ' + (user.last_name || '')).trim() : user.username) }}
+                  <VerificationBadge :tier="user.verification_tier" />
+                </div>
+                <div class="fu-handle">@{{ user.username }}</div>
+              </div>
+              <span class="fu-go">Message</span>
+            </div>
+          </template>
+        </div>
+      </div>
     </ion-modal>
 
     <!-- Invitation Modal -->
@@ -831,6 +843,7 @@ export default {
       this.userSearchQuery = rawQuery;
       const queryToSend = rawQuery.trim();
 
+      const seq = (this._userSearchSeq = (this._userSearchSeq || 0) + 1);
       try {
         this.searchingUsers = true;
         console.log('📡 Searching users with query:', queryToSend);
@@ -851,14 +864,16 @@ export default {
           users = res.data.users;
         }
 
+        // Ignore stale responses (an older request finishing after a newer one)
+        if (seq !== this._userSearchSeq) return;
         // Filter out current logged in user from results
         this.searchResults = users.filter(u => String(u.user_id || u.id) !== String(this.userId));
         console.log(`✅ Loaded ${this.searchResults.length} search results for "${queryToSend}"`);
       } catch (err) {
         console.error('❌ Search users error:', err);
-        this.searchResults = [];
+        if (seq === this._userSearchSeq) this.searchResults = [];
       } finally {
-        this.searchingUsers = false;
+        if (seq === this._userSearchSeq) this.searchingUsers = false;
       }
     },
 
@@ -3190,4 +3205,31 @@ export default {
   display: flex;
   gap: 8px;
 }
+
+/* ── Find users modal ── */
+.fu-wrap { display: flex; flex-direction: column; height: 100%; background: #fff; }
+.fu-head { display: flex; align-items: flex-start; justify-content: space-between; padding: 18px 20px 6px; }
+.fu-title { font-size: 20px; font-weight: 800; color: #0b0f1f; }
+.fu-sub { font-size: 13px; color: #6b7280; margin-top: 2px; }
+.fu-close { width: 34px; height: 34px; border-radius: 50%; border: none; background: #f3f4f9; color: #0b0f1f; font-size: 14px; cursor: pointer; }
+.fu-close:hover { background: #e8eaf2; }
+.fu-search { position: relative; margin: 12px 20px 8px; display: flex; align-items: center; background: #f3f4f9; border: 1.5px solid transparent; border-radius: 16px; padding: 0 12px; transition: border-color .15s, background .15s; }
+.fu-search:focus-within { background: #fff; border-color: #daa520; }
+.fu-search-ico { font-size: 18px; color: #6b7280; flex-shrink: 0; }
+.fu-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; height: 46px; padding: 0 10px; font-size: 15px; color: #0b0f1f; }
+.fu-clear { border: none; background: #d9dce5; color: #fff; width: 20px; height: 20px; border-radius: 50%; font-size: 10px; cursor: pointer; flex-shrink: 0; }
+.fu-list { flex: 1; overflow-y: auto; padding: 0 10px 14px; }
+.fu-section { font-size: 12px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #8a90a2; padding: 10px 12px 6px; }
+.fu-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; cursor: pointer; transition: background .15s; }
+.fu-row:hover { background: rgba(218,165,32,0.10); }
+.fu-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: #eef0f6; flex-shrink: 0; }
+.fu-info { flex: 1; min-width: 0; }
+.fu-name { font-weight: 700; font-size: 15px; color: #0b0f1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fu-handle { font-size: 13px; color: #6b7280; margin-top: 1px; }
+.fu-go { font-size: 12px; font-weight: 800; color: #8a6508; background: rgba(218,165,32,0.16); padding: 6px 12px; border-radius: 999px; opacity: 0; transform: translateX(-4px); transition: all .15s; }
+.fu-row:hover .fu-go { opacity: 1; transform: none; }
+.fu-empty { text-align: center; padding: 50px 24px; }
+.fu-empty-emoji { font-size: 40px; margin-bottom: 8px; }
+.fu-empty-title { font-weight: 800; font-size: 17px; color: #0b0f1f; }
+.fu-empty-sub { font-size: 14px; color: #6b7280; margin-top: 6px; }
 </style>

@@ -24,7 +24,7 @@
       </div>
 
       <div v-else class="tiers-container">
-        <p class="intro-text">Stand out on NEXFI with a verification badge. Choose the tier that best describes you.</p>
+        <p class="intro-text">Stand out on NEXGO with a verification badge. Choose the tier that best describes you.</p>
         
         <!-- BLUE TIER -->
         <ion-card class="tier-card blue-tier" :class="{ 'selected': selectedTier === 'blue' }" @click="selectTier('blue')">

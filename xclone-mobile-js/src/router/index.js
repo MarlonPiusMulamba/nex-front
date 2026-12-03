@@ -215,6 +215,8 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   console.log('🧭 Navigating to:', to.path);
 
+  const isNoticeHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'notices.bugemauniv.ac.ug';
+
   if (isRoomsStandalone()) {
     // In standalone NexRooms mode (e.g. rooms.nexfi.org.uk or nexrooms.vercel.app),
     // strictly isolate navigation to NexRooms & meeting rooms
@@ -223,12 +225,15 @@ router.beforeEach((to, from, next) => {
     if (!isAllowed) {
       return next('/rooms');
     }
-  } else if (standaloneOrg || (isStandaloneMode() && !isLocalDev())) {
-    // In standalone mode, only allow the org notice board and its login/register pages
-    // plus standalone meeting rooms (shared talk links must open anywhere).
-    // '/login' and '/register' are always reachable so users can sign in directly.
+  } else if (standaloneOrg || isNoticeHost || (isStandaloneMode() && !isLocalDev())) {
+    // On the standalone Notice Board (e.g. notices.bugemauniv.ac.ug), /login and /register
+    // belong to NexGo, so redirect them to https://go.nexfi.org.uk; Notice Board auth lives at /notices/:slug/login.
+    if (to.path === '/login' || to.path === '/register') {
+      window.location.replace(`https://go.nexfi.org.uk${to.path}`);
+      return next(false);
+    }
     const org = noticeSlug();
-    const allowedPrefixes = [`/notices/${org}`, `/tabs/notices/${org}`, '/talk/', '/rooms', '/login', '/register'];
+    const allowedPrefixes = [`/notices/${org}`, `/tabs/notices/${org}`, '/talk/', '/rooms'];
     const isAllowed = allowedPrefixes.some(p => to.path.startsWith(p));
     if (!isAllowed) {
       return next(`/notices/${org}`);
@@ -260,7 +265,7 @@ router.beforeEach((to, from, next) => {
 
 router.afterEach((to) => {
   if (typeof document === 'undefined') return;
-  const isBugemaNotice = to.path.startsWith('/notices/bugema') || standaloneOrg === 'bugema';
+  const isBugemaNotice = to.path.startsWith('/notices/bugema') || to.path.startsWith('/tabs/notices/bugema') || standaloneOrg === 'bugema';
   const isNexRooms = to.path.startsWith('/rooms') || isRoomsStandalone();
 
   const setMeta = (id, nameOrProp, val) => {
@@ -311,7 +316,7 @@ router.afterEach((to) => {
 
     // Theme colour
     let themeColor = document.querySelector("meta[name='theme-color']");
-    if (themeColor) themeColor.setAttribute('content', appName === 'NexRooms' ? '#000000' : (appName === 'Bugema Notice' ? '#daa520' : '#1208a1'));
+    if (themeColor) themeColor.setAttribute('content', appName === 'NexRooms' ? '#000000' : (appName === 'Bugema Notice' ? '#daa520' : '#0b0f1f'));
   };
 
   if (isBugemaNotice) {
@@ -336,11 +341,11 @@ router.afterEach((to) => {
     document.body.classList.add('nexrooms-theme');
   } else {
     updateHead({
-      iconUrl: '/logo.png',
+      iconUrl: '/nexgo-logo.png',
       manifestUrl: '/manifest.json',
-      appName: 'NexFi',
-      title: 'NexFi - Connect, Share & Communicate',
-      desc: 'Connect, share updates, direct message, and communicate seamlessly on NexFi.'
+      appName: 'NexGo',
+      title: 'NexGo - Connect, Share & Communicate',
+      desc: 'Connect, share updates, direct message, and communicate seamlessly on NexGo.'
     });
     document.documentElement.classList.remove('nexrooms-theme');
     document.body.classList.remove('nexrooms-theme');

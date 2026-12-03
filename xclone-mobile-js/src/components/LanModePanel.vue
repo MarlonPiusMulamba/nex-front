@@ -63,7 +63,7 @@
         <!-- Offline scan status -->
         <div v-if="!$online && lanEnabled" class="scan-status-row">
           <span v-if="lanScanStatus === 'scanning'" class="scan-chip scanning">
-            🔍 Finding NexFi devices…
+            🔍 Finding NexGo devices…
           </span>
           <span v-else-if="lanScanStatus === 'found'" class="scan-chip found">
             ⚡ Local hub: {{ localBackendUrl?.replace('http://', '').replace(':5000', '') }}
@@ -117,8 +117,8 @@
 
         <!-- No peers yet -->
         <div v-else-if="lanEnabled && localIP" class="no-peers-hint">
-          <p>👀 Scanning for NexFi users on this network…</p>
-          <p class="sub-hint">Others must have NexFi open to appear here.</p>
+          <p>👀 Scanning for NexGo users on this network…</p>
+          <p class="sub-hint">Others must have NexGo open to appear here.</p>
         </div>
 
         <!-- Known Contacts (offline / cross-subnet) -->
@@ -198,7 +198,7 @@
             </button>
           </div>
 
-          <p class="hint">Send via WhatsApp, SMS, or any messaging app → they paste it in NexFi</p>
+          <p class="hint">Send via WhatsApp, SMS, or any messaging app → they paste it in NexGo</p>
           <button class="lan-btn ghost mt" @click="resetStep">Cancel</button>
         </div>
 
@@ -430,7 +430,7 @@ export default {
       this.fetchPeers();
       this._discoveryInterval = setInterval(() => this.fetchPeers(), 10000);
 
-      // When offline: silently scan for a local NexFi backend
+      // When offline: silently scan for a local NexGo backend
       if (!navigator.onLine) {
         this.findLocalBackend();
       }
@@ -451,7 +451,7 @@ export default {
     async findLocalBackend() {
       if (this.lanScanStatus === 'scanning' || !this.localIP) return;
       this.lanScanStatus = 'scanning';
-      console.log('[LAN] Scanning for local NexFi backend...');
+      console.log('[LAN] Scanning for local NexGo backend...');
 
       const backendUrl = await scanForLocalNexfiBackend(this.localIP);
 
@@ -733,7 +733,7 @@ export default {
     async handleScannedData(raw) {
       const payload = decodeLanPayload(raw);
       if (!payload || payload.v !== 1) {
-        this.errorMsg = 'Invalid QR code. Not a NexFi LAN invite.';
+        this.errorMsg = 'Invalid QR code. Not a NexGo LAN invite.';
         this.step = 'error';
         return;
       }

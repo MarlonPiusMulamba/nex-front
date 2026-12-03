@@ -11,7 +11,7 @@
       <div class="selector-header">
         <div class="drag-handle"></div>
         <h2 class="selector-title">What's the vibe today?</h2>
-        <p class="selector-subtitle">Choose how you want to connect with the NexFi community.</p>
+        <p class="selector-subtitle">Choose how you want to connect with the NexGo community.</p>
       </div>
 
       <div class="options-scroller">
@@ -72,7 +72,7 @@ export default {
         },
         {
           id: 'talk',
-          name: 'NexFi Talk',
+          name: 'NexGo Talk',
           desc: 'Host a live audio space for your fans.',
           icon: radioOutline,
           color: 'linear-gradient(135deg, #4f46e5 0%, #818cf8 100%)'

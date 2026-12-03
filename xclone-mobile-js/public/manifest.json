@@ -1,7 +1,7 @@
 {
-    "name": "NexFi",
-    "short_name": "NexFi",
-    "description": "Connect, share updates, direct message, and communicate seamlessly on NexFi.",
+    "name": "NexGo",
+    "short_name": "NexGo",
+    "description": "Connect, share updates, direct message, and communicate seamlessly on NexGo.",
     "id": "/",
     "start_url": "/",
     "scope": "/",

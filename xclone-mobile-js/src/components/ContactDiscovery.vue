@@ -5,7 +5,7 @@
         <ion-icon :icon="peopleOutline" class="header-icon"></ion-icon>
         <div class="header-text">
           <h3>Find Your Friends</h3>
-          <p>Connect with people from your contacts who are already on NexFi.</p>
+          <p>Connect with people from your contacts who are already on NexGo.</p>
         </div>
       </div>
       <ion-button 
@@ -23,7 +23,7 @@
     </div>
 
     <div v-if="discoveredUsers.length > 0" class="results-section">
-      <h4 class="results-title">Friends on NexFi</h4>
+      <h4 class="results-title">Friends on NexGo</h4>
       <div class="user-list">
         <div v-for="user in discoveredUsers" :key="user.id" class="user-card">
           <img 
@@ -52,7 +52,7 @@
     <div v-else-if="hasSynced && !syncing" class="empty-results">
       <div class="empty-icon">📍</div>
       <h4>No friends found yet</h4>
-      <p>Tell your friends about NexFi so they can join the fraternity!</p>
+      <p>Tell your friends about NexGo so they can join the fraternity!</p>
       <ion-button fill="clear" size="small" @click="inviteFriends">Invite Friends</ion-button>
     </div>
   </div>
@@ -233,7 +233,7 @@ export default {
 
     inviteFriends() {
       // Logic to open share sheet
-      alert("Sharing NexFi invite link...");
+      alert("Sharing NexGo invite link...");
     }
   }
 };

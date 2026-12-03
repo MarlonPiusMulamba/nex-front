@@ -4,8 +4,8 @@
       <div class="register-wrapper">
         <!-- Logo Section -->
         <div class="logo-section">
-          <img src="/logo.png" alt="NexFi Logo" class="logo-image" />
-          <h1 class="brand-name">Join NexFi</h1>
+          <img src="/nexgo-logo.png" alt="NexGo Logo" class="logo-image" />
+          <h1 class="brand-name">Join NexGo</h1>
           <p class="tagline">Create your account</p>
         </div>
 
@@ -237,7 +237,7 @@
 
         <!-- Footer -->
         <div class="footer-section">
-          <p class="footer-text">© 2025 NexFi. All rights reserved.</p>
+          <p class="footer-text">© 2025 NexGo. All rights reserved.</p>
         </div>
       </div>
     </ion-content>
