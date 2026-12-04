@@ -135,6 +135,16 @@
 
       <!-- Right Sidebar (Desktop only) -->
       <aside class="right-sidebar desktop-only" v-if="!isStandaloneNotice">
+        <div class="rs-search-wrap">
+          <ion-icon :icon="search" class="rs-search-ico"></ion-icon>
+          <input
+            v-model="rightSearchQuery"
+            type="text"
+            class="rs-search-input"
+            placeholder="Search NexGo..."
+            @keyup.enter="submitRightSearch"
+          />
+        </div>
         <TrendingMediaWidget />
         <NoticeWidget />
         <SuggestedUsersWidget />
@@ -208,6 +218,7 @@ export default {
       i18nState,
       unreadCount: 0,
       prevUnreadCount: 0,
+      rightSearchQuery: '',
       unreadNotifCount: 0,
       prevUnreadNotifCount: 0,
       unreadNoticeCount: 0,
@@ -348,6 +359,15 @@ export default {
 
     goToProfile() {
       this.$router.push('/tabs/profile');
+    },
+    submitRightSearch() {
+      const q = (this.rightSearchQuery || '').trim();
+      if (!q) {
+        this.$router.push('/tabs/follow');
+        return;
+      }
+      this.$router.push({ path: '/tabs/follow', query: { q } });
+      this.rightSearchQuery = '';
     },
 
     async logout() {

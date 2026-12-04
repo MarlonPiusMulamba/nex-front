@@ -32,7 +32,7 @@
               <div class="composer-textarea-wrap">
                 <ion-textarea 
                   v-model="postContent" 
-                  placeholder="What's happening?" 
+                  placeholder="What's the vybe?" 
                   class="composer-textarea"
                   :auto-grow="true"
                   rows="4"

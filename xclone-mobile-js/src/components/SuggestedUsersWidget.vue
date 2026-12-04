@@ -20,7 +20,8 @@
           <img
             :src="getImageUrl(user.profile_pic)"
             class="user-avatar"
-            alt="Avatar"
+            alt=""
+            @error="e => (e.target.src = defaultAvatar)"
             @click="goToProfile(user)"
           />
           <div class="user-info" @click="goToProfile(user)">

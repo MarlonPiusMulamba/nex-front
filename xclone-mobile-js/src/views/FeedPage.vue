@@ -64,12 +64,45 @@
         </ion-refresher-content>
       </ion-refresher>
 
-      <!-- Notice Carousel -->
-      <NoticeCarousel 
-        v-if="activeTab === 'foryou'"
-        ref="noticeCarousel"
-        @notices-updated="handleNoticesUpdated"
-      />
+      <!-- Desktop Inline Quick Composer -->
+      <div v-if="userId" class="inline-composer desktop-only">
+        <img
+          :src="userAvatar ? getImageUrl(userAvatar) : '/nexgo-logo.png'"
+          :class="['ic-avatar', { 'ic-avatar--logo': !userAvatar }]"
+          alt=""
+          @error="e => (e.target.src = defaultAvatar)"
+        />
+        <div class="ic-main">
+          <input
+            v-model="quickPostText"
+            type="text"
+            class="ic-input"
+            placeholder="What's the vybe?"
+            maxlength="1000"
+            @keyup.enter="submitQuickPost"
+          />
+          <div class="ic-bar">
+            <div class="ic-tools">
+              <button type="button" class="ic-tool-btn" @click="openFullComposer" title="Add photo or video">
+                <ion-icon :icon="image"></ion-icon>
+                <span>Media</span>
+              </button>
+              <button type="button" class="ic-tool-btn" @click="openFullComposer" title="Open full composer">
+                <ion-icon :icon="chatbubbles"></ion-icon>
+                <span>Poll / Talk</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              class="ic-post-btn"
+              :disabled="!quickPostText.trim() || postingQuick"
+              @click="submitQuickPost"
+            >
+              {{ postingQuick ? 'Posting...' : 'Post' }}
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div v-if="showNewPostsBanner" class="new-posts-banner" @click="viewNewPosts">
         Click to view new posts
@@ -1007,6 +1040,8 @@ export default {
       userAvatar: localStorage.getItem('userAvatar') || '',
       posts: [],
       isLoading: false,
+      quickPostText: '',
+      postingQuick: false,
       activeTab: 'foryou',
       API_URL: API_URL,
       add, heart, heartOutline, chatbubbleOutline, shareOutline, sunny, moon, 
@@ -1414,7 +1449,9 @@ export default {
           // URL
           if (urlRegex.test(part) && !part.startsWith('@') && !part.startsWith('#')) {
             const href = part.startsWith('http') ? part : `https://${part}`;
-            return `<a href="${href}" class="post-link" target="_blank" rel="noopener noreferrer">${escaped}</a>`;
+            const label = part.replace(/^https?:\/\/(www\.)?/i, '');
+            const shortLabel = label.length > 34 ? label.slice(0, 34) + '…' : label;
+            return `<a href="${href}" class="post-link" target="_blank" rel="noopener noreferrer">${escapeHtml(shortLabel)}</a>`;
           }
 
           // Hashtag
@@ -1430,7 +1467,8 @@ export default {
 
           return escaped;
         })
-        .join('');
+        .join('')
+        .replace(/(^|[\s>])\*([^*\n<>]+)\*(?=[\s<.,!?:;]|$)/g, '$1<strong>$2</strong>');
     },
 
     onPostTextClick(event, post) {
@@ -2729,6 +2767,30 @@ export default {
       this.showHeaderActionSheet = false;
       this.$router.push(path);
     },
+    openFullComposer() {
+      window.dispatchEvent(new Event('open-post-modal'));
+    },
+    async submitQuickPost() {
+      const text = (this.quickPostText || '').trim();
+      if (!text || this.postingQuick || !this.userId) return;
+      this.postingQuick = true;
+      try {
+        const fd = new FormData();
+        fd.append('user_id', this.userId);
+        fd.append('content', text);
+        const res = await axios.post(`${this.API_URL}/api/post`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        if (res.data?.success) {
+          this.quickPostText = '';
+          this.refreshFeed(null, true);
+        }
+      } catch (err) {
+        console.error('Quick post error:', err);
+      } finally {
+        this.postingQuick = false;
+      }
+    },
     
     async logout() {
       if (confirm('Are you sure you want to logout?')) {
@@ -3411,17 +3473,18 @@ ion-toolbar {
   margin: 8px 0;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid rgba(15, 20, 40, 0.06);
+  border: none;
   background: transparent;
 }
 
 .media-img {
-  width: 100% !important;
+  width: auto !important;
+  max-width: 100% !important;
   height: auto !important;
-  max-height: 750px !important;
+  max-height: 400px !important;
   object-fit: contain !important;
   display: block !important;
-  margin: 0 auto !important;
+  border-radius: 16px;
 }
 
 .media-grid {
@@ -3438,19 +3501,22 @@ ion-toolbar {
 .media-grid.count-1 .media-item {
   width: 100%;
   min-height: 0 !important;
-  max-height: 750px;
+  max-height: 400px;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
+  justify-content: flex-start;
 }
 
 .media-grid.count-1 .media-item img {
-  width: 100% !important;
+  width: auto !important;
+  max-width: 100% !important;
   height: auto !important;
-  max-height: 750px !important;
+  max-height: 400px !important;
   object-fit: contain !important;
   display: block !important;
-  margin: 0 auto !important;
+  margin: 0 !important;
+  border-radius: 16px;
+  border: 1px solid rgba(15, 20, 40, 0.08);
 }
 
 .media-grid.count-2 {
@@ -4350,4 +4416,133 @@ ion-toolbar {
 .nx-menu-row span { flex: 1; }
 .nx-row-arrow { font-size: 16px; color: #9ca3af; }
 .nx-menu-row--danger, .nx-menu-row--danger .nx-row-ico { color: #dc2626; }
+
+/* ── Desktop Inline Quick Composer & Link Pills ── */
+.inline-composer {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(15, 20, 40, 0.06);
+  background: #fff;
+}
+.ic-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(218, 165, 32, 0.25);
+  background: #f3f4f9;
+}
+.ic-avatar--logo {
+  border-radius: 0;
+  border: none;
+  background: #ffffff;
+  object-fit: contain;
+}
+.ic-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ic-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 16px;
+  color: #0b0f1f;
+  padding: 6px 0;
+}
+.ic-input::placeholder { color: #8a90a2; }
+.ic-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ic-tools { display: flex; gap: 6px; }
+.ic-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: none;
+  border-radius: 999px;
+  background: #f3f4f9;
+  color: #0b0f1f;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ic-tool-btn ion-icon { font-size: 15px; color: #b8860b; }
+.ic-tool-btn:hover { background: rgba(218, 165, 32, 0.14); }
+.ic-post-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 7px 18px;
+  background: linear-gradient(135deg, #daa520, #f5c542);
+  color: #1a1405;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(218, 165, 32, 0.28);
+}
+.ic-post-btn:disabled { opacity: 0.42; box-shadow: none; cursor: default; }
+.post-text :deep(.post-link),
+.quote-text :deep(.post-link) {
+  display: inline;
+  background: transparent;
+  color: #b8860b;
+  padding: 0;
+  font-weight: 600;
+  text-decoration: none;
+}
+.post-text :deep(.post-link):hover,
+.quote-text :deep(.post-link):hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+/* ── Mobile Full-Width Post Cards (reclaim left avatar gutter) ── */
+@media (max-width: 767px) {
+  .post-item {
+    display: grid !important;
+    grid-template-columns: 40px 1fr;
+    column-gap: 10px;
+    row-gap: 6px;
+    padding: 14px 14px !important;
+  }
+  .post-item > .post-avatar {
+    grid-column: 1;
+    grid-row: 1;
+    margin-right: 0 !important;
+  }
+  .post-item > .post-avatar .avatar-img {
+    width: 40px !important;
+    height: 40px !important;
+  }
+  .post-item > .post-content-wrapper {
+    display: contents !important;
+  }
+  .post-item > .post-content-wrapper > .post-header {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    margin-bottom: 0 !important;
+  }
+  .post-item > .post-content-wrapper > *:not(.post-header) {
+    grid-column: 1 / -1;
+  }
+  .post-item > .post-content-wrapper > .repost-context {
+    grid-row: 2;
+    margin-top: 0;
+    margin-bottom: 2px;
+  }
+  .post-item .post-actions {
+    max-width: 100% !important;
+  }
+}
 </style>
