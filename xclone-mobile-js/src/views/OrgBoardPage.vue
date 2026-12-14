@@ -528,7 +528,8 @@
               <div
                 v-for="(notice, index) in filteredNotices"
                 :key="notice.id"
-                :id="'notice-' + notice.id"
+                                :id="'notice-' + notice.id"
+                v-view-track="notice.id"
                 class="notice-card"
                 :class="{
                   'notice-card--urgent': notice.category === 'Urgent',
@@ -550,8 +551,16 @@
                       <img :src="getNoticeAvatar(notice)" @error="onAvatarError" class="auth-pic" />
                       <div class="avatar-ring"></div>
                     </div>
-                    <div class="auth-meta">
+                                        <div class="auth-meta">
                       <span class="auth-name">{{ notice.dept_name || notice.org_name || 'General Office' }}</span>
+                      <span class="notice-views">
+                        <svg class="notice-views-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M3 21v-4M9 21v-7M15 21v-9M21 21v-11"></path>
+  <polyline points="3 11 9 6 13 9 21 2"></polyline>
+  <polyline points="15 2 21 2 21 8"></polyline>
+</svg>
+                        {{ formatViews(getViewCount(notice)) }}
+                      </span>
                     </div>
                   </div>
                   <div class="notice-badges">
@@ -1202,7 +1211,7 @@ import {
   volumeHigh, volumeMediumOutline, shareSocialOutline, downloadOutline,
   ellipsisVertical, notificationsCircleOutline, refreshOutline, phonePortraitOutline, close,
   eyeOutline, cloudDownloadOutline, imageOutline,
-  thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline
+  thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline, trendingUp
 } from 'ionicons/icons';
 import api from '@/utils/api.js';
 import config from '@/config';
@@ -1226,6 +1235,23 @@ export default {
     NoticeComposerModal,
     SettingsModal
   },
+
+  directives: {
+    viewTrack: {
+      mounted(el, binding) {
+        el.dataset.viewId = String(binding.value);
+        const vm = binding.instance;
+        vm.setupViewObserver();
+        if (vm._viewObserver) vm._viewObserver.observe(el);
+      },
+      unmounted(el, binding) {
+        const vm = binding.instance;
+        if (vm && vm._viewObserver) vm._viewObserver.unobserve(el);
+        if (vm) vm.cancelViewTimer(el.dataset.viewId);
+      }
+    }
+  },
+
   data() {
     return {
       settingsOutline, lockClosedOutline, megaphoneOutline, attachOutline,
@@ -1239,7 +1265,10 @@ export default {
       volumeHigh, volumeMediumOutline, shareSocialOutline, downloadOutline,
       ellipsisVertical, notificationsCircleOutline, refreshOutline, phonePortraitOutline, close,
       eyeOutline, cloudDownloadOutline, imageOutline,
-      thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline,
+            thumbsUp, thumbsUpOutline, thumbsDown, thumbsDownOutline,
+      trendingUp,
+      localViewCounts: {},
+      viewedThisSession: new Set(),
       showHeaderActionSheet: false,
       shareSheet: { show: false, title: '', orgName: '', shareText: '', tgText: '', url: '', canNative: false, copied: false },
       calendarSheet: { show: false, title: '', cleanBody: '', location: '', eventDate: null, endDate: null, googleUrl: '' },
@@ -1276,7 +1305,7 @@ export default {
       selectedCategory: 'All',
       selectedDept: null,
       preferredDeptId: null,
-      categories: ['All', 'General', 'Academic', 'Finance', 'Events', 'Urgent'],
+      categories: ['All', 'Events', 'General', 'Academic', 'Finance', 'Urgent'],
       showAdminPanel: false,
       showComposer: false,
       noticeToEdit: null,
@@ -2337,6 +2366,70 @@ export default {
         notice._reacting = false;
       }
     },
+
+    // ── Notice views: counts when 80% is visible for 2 continuous seconds ──
+    loadLocalViewCounts() {
+      try {
+        this.localViewCounts = JSON.parse(localStorage.getItem('notice_view_counts') || '{}');
+      } catch (_) {
+        this.localViewCounts = {};
+      }
+    },
+    getViewCount(notice) {
+      if (!notice) return 0;
+      const server = Number(notice.views_count || 0);
+      const local = Number(this.localViewCounts[notice.id] || 0);
+      return Math.max(server, local);
+    },
+    formatViews(n) {
+      const v = Number(n) || 0;
+      if (v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, '') + 'M views';
+      if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'K views';
+      return v === 1 ? '1 view' : v + ' views';
+    },
+    setupViewObserver() {
+      if (this._viewObserver || typeof IntersectionObserver === 'undefined') return;
+      this._viewTimers = new Map();
+      const thresholds = [];
+      for (let i = 0; i <= 20; i++) thresholds.push(i / 20);
+      this._viewObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          const id = entry.target.dataset.viewId;
+          if (!id) return;
+          const viewportH = (entry.rootBounds && entry.rootBounds.height) || window.innerHeight;
+          const fillsScreen = entry.intersectionRect.height >= viewportH * 0.8;
+          const qualifies = entry.isIntersecting && (entry.intersectionRatio >= 0.8 || fillsScreen);
+          if (qualifies) this.startViewTimer(id);
+          else this.cancelViewTimer(id);
+        });
+      }, { threshold: thresholds });
+    },
+    startViewTimer(id) {
+      if (this.viewedThisSession.has(id) || this._viewTimers.has(id)) return;
+      const timer = setTimeout(() => {
+        this._viewTimers.delete(id);
+        this.recordView(id);
+      }, 2000);
+      this._viewTimers.set(id, timer);
+    },
+    cancelViewTimer(id) {
+      const timer = this._viewTimers && this._viewTimers.get(id);
+      if (timer) {
+        clearTimeout(timer);
+        this._viewTimers.delete(id);
+      }
+    },
+    recordView(id) {
+      if (this.viewedThisSession.has(id)) return;
+      this.viewedThisSession.add(id);
+      const current = Number(this.localViewCounts[id] || 0);
+      if (current >= 2) return;
+      const updated = { ...this.localViewCounts, [id]: current + 1 };
+      this.localViewCounts = updated;
+      try { localStorage.setItem('notice_view_counts', JSON.stringify(updated)); } catch (_) {}
+      // TODO (backend step): send this view to the server so the count is shared
+    },
+
     canEditNotice(notice) {
       if (!notice) return false;
       if (this.isAdmin) return true;
@@ -3244,6 +3337,8 @@ export default {
   },
   mounted() {
     this.loadAll();
+    this.loadLocalViewCounts();
+    this.setupViewObserver();
 
     window.addEventListener('scroll', this.handleScroll, { passive: true });
 
@@ -3288,6 +3383,8 @@ export default {
     }, 15000);
   },
   unmounted() {
+    if (this._viewObserver) this._viewObserver.disconnect();
+    if (this._viewTimers) this._viewTimers.forEach(t => clearTimeout(t));
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -4218,6 +4315,49 @@ export default {
   display: flex;
   align-items: center;
   margin-top: 1px;
+}
+
+.notice-views {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #1208a1;
+}
+
+.notice-views-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+body.dark .notice-views,
+html.dark .notice-views,
+.dark .notice-views {
+  color: #ffd700;
+}
+
+.notice-card .notice-header {
+  margin: 6px 6px 0 6px;
+  padding: 10px 8px !important;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px -2px rgba(18, 8, 161, 0.08);
+}
+
+body.dark .notice-card .notice-header,
+html.dark .notice-card .notice-header,
+.dark .notice-card .notice-header {
+  background: #1e2430;
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.35);
+}
+
+.notice-views-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 /* Category badge */
