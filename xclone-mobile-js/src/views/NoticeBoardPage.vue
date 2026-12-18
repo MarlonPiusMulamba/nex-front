@@ -365,21 +365,21 @@ export default {
 
 <style scoped>
 .dark-notice-page {
-  --background: #0d0f18 !important;
-  background: #0d0f18 !important;
+  --background: #ffffff !important;
+  background: #ffffff !important;
 }
 
-/* ─── SLEEK NEXFI HEADER ───────────────────────────────── */
+/* ─── CLEAN NEXGO DIRECTORY HEADER ──────────────────────── */
 .notice-header {
-  background: #0d0f18 !important;
-  --background: #0d0f18 !important;
+  background: #ffffff !important;
+  --background: #ffffff !important;
   box-shadow: none !important;
-  border-bottom: 1px solid rgba(255, 215, 0, 0.2);
+  border-bottom: 1px solid rgba(15, 20, 40, 0.06);
 }
 
 .header-main-toolbar {
-  --background: #0d0f18 !important;
-  --min-height: 48px;
+  --background: #ffffff !important;
+  --min-height: 54px;
   --padding-top: 6px;
   --padding-bottom: 4px;
   --padding-start: 12px;
@@ -388,23 +388,23 @@ export default {
 }
 
 .back-feed-btn {
-  --color: #ffd700;
-  --background: rgba(255, 215, 0, 0.08);
+  --color: #0b0f1f;
+  --background: #f3f4f9;
   --border-radius: 50%;
   width: 38px;
   height: 38px;
-  margin-right: 8px;
+  margin-right: 10px;
   transition: transform 0.2s, background-color 0.2s;
 }
 
 .back-feed-btn:hover {
-  --background: rgba(255, 215, 0, 0.22);
-  transform: translateX(-3px);
+  --background: rgba(218, 165, 32, 0.16);
+  transform: translateX(-2px);
 }
 
 .back-feed-icon {
-  font-size: 1.35rem;
-  color: #ffd700;
+  font-size: 1.25rem;
+  color: #0b0f1f;
 }
 
 .header-brand-row {
@@ -422,9 +422,9 @@ export default {
 
 .header-main-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   font-weight: 800;
-  color: #ffffff;
+  color: #0b0f1f;
   letter-spacing: -0.3px;
 }
 
@@ -432,19 +432,18 @@ export default {
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.6px;
-  color: #ffd700;
-  background: rgba(255, 215, 0, 0.12);
-  border: 1px solid rgba(255, 215, 0, 0.3);
-  padding: 2px 7px;
-  border-radius: 6px;
+  color: #f5c542;
+  background: #0b0f1f;
+  padding: 3px 8px;
+  border-radius: 999px;
 }
 
-/* ─── CUSTOM DARK & GOLD TAB STRIP ─────────────────────── */
+/* ─── TAB STRIP ─────────────────────────────────────────── */
 .header-tabs-strip {
   display: flex;
   width: 100%;
-  background: #0d0f18;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  background: #ffffff;
+  border-top: 1px solid rgba(15, 20, 40, 0.05);
 }
 
 .nav-tab-btn {
@@ -463,81 +462,81 @@ export default {
 }
 
 .nav-tab-btn .tab-icon {
-  font-size: 1.1rem;
-  color: #94a3b8;
+  font-size: 1.05rem;
+  color: #6b7280;
   transition: color 0.2s ease;
 }
 
 .nav-tab-btn .tab-text {
   font-size: 0.92rem;
   font-weight: 600;
-  color: #94a3b8;
-  letter-spacing: 0.2px;
+  color: #6b7280;
   transition: color 0.2s ease;
 }
 
 .nav-tab-btn:hover .tab-text,
 .nav-tab-btn:hover .tab-icon {
-  color: #ffffff;
+  color: #0b0f1f;
 }
 
-.nav-tab-btn.active .tab-icon,
+.nav-tab-btn.active .tab-icon {
+  color: #b8860b;
+}
+
 .nav-tab-btn.active .tab-text {
-  color: #ffd700;
+  color: #0b0f1f;
   font-weight: 800;
 }
 
 .tab-badge {
   font-size: 0.7rem;
   font-weight: 800;
-  color: #000000;
-  background: #ffd700;
-  padding: 1px 6px;
-  border-radius: 10px;
+  color: #0b0f1f;
+  background: #f5c542;
+  padding: 1px 7px;
+  border-radius: 999px;
 }
 
 .tab-indicator {
   position: absolute;
   bottom: 0;
-  left: 20%;
-  right: 20%;
-  height: 3px;
-  background: #ffd700;
-  border-radius: 3px 3px 0 0;
-  box-shadow: 0 0 10px rgba(255, 215, 0, 0.7);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 48px;
+  height: 3.5px;
+  background: linear-gradient(90deg, #daa520, #f5c542);
+  border-radius: 999px;
 }
 
 .page-content {
-  --background: #0d0f18 !important;
-  background: #0d0f18 !important;
+  --background: #ffffff !important;
+  background: #ffffff !important;
 }
 
 .board-directory {
-  padding: 16px 16px 80px 16px;
-  max-width: 1200px;
+  padding: 18px 16px 88px 16px;
+  max-width: 1100px;
   margin: 0 auto;
 }
 
-/* HERO BANNER - NEXFI GOLD & WHITE OVER SLEEK DARK */
+/* HERO BANNER - DEEP NAVY & GOLD */
 .create-board-hero {
-  background: linear-gradient(135deg, #171926 0%, #202234 50%, #0f101a 100%);
-  border: 1px solid rgba(255, 215, 0, 0.4);
-  border-radius: 20px;
+  background: linear-gradient(135deg, #0b0f1f 0%, #1b2442 100%);
+  border-radius: 22px;
   padding: 24px;
-  margin-bottom: 24px;
+  margin-bottom: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
   cursor: pointer;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(255, 215, 0, 0.08);
-  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+  box-shadow: 0 12px 32px rgba(11, 15, 31, 0.16);
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .create-board-hero:hover {
   transform: translateY(-2px);
-  border-color: #ffd700;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 28px rgba(255, 215, 0, 0.16);
+  box-shadow: 0 16px 38px rgba(11, 15, 31, 0.22);
 }
 
 .hero-left {
@@ -546,18 +545,18 @@ export default {
 
 .hero-badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 800;
-  color: #000000;
-  background: #ffd700;
-  padding: 3px 10px;
-  border-radius: 6px;
+  color: #0b0f1f;
+  background: #f5c542;
+  padding: 4px 10px;
+  border-radius: 999px;
   letter-spacing: 0.6px;
   margin-bottom: 10px;
 }
 
 .hero-title {
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   font-weight: 800;
   color: #ffffff;
   margin: 0 0 8px 0;
@@ -566,10 +565,10 @@ export default {
 
 .hero-desc {
   font-size: 0.88rem;
-  color: #e2e8f0;
+  color: rgba(255, 255, 255, 0.8);
   margin: 0 0 16px 0;
-  line-height: 1.45;
-  max-width: 650px;
+  line-height: 1.48;
+  max-width: 640px;
 }
 
 .hero-action-row {
@@ -580,18 +579,18 @@ export default {
 }
 
 .hero-btn {
-  --background: #ffd700;
-  --color: #000000;
+  --background: linear-gradient(135deg, #daa520, #f5c542);
+  --color: #0b0f1f;
   font-weight: 800;
-  --border-radius: 10px;
-  font-size: 0.92rem;
-  height: 44px;
-  box-shadow: 0 4px 14px rgba(255, 215, 0, 0.35);
+  --border-radius: 999px;
+  font-size: 0.88rem;
+  height: 42px;
+  --box-shadow: 0 6px 18px rgba(218, 165, 32, 0.35);
 }
 
 .hero-subtext {
-  font-size: 0.8rem;
-  color: #cbd5e1;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.68);
 }
 
 .hero-graphic {
@@ -606,54 +605,60 @@ export default {
     flex-shrink: 0;
   }
   .hero-icon-bubble {
-    width: 90px;
-    height: 90px;
-    border-radius: 26px;
-    background: rgba(255, 215, 0, 0.08);
-    border: 1px solid rgba(255, 215, 0, 0.35);
+    width: 84px;
+    height: 84px;
+    border-radius: 24px;
+    background: rgba(245, 197, 66, 0.14);
+    border: 1px solid rgba(245, 197, 66, 0.35);
     display: flex;
     align-items: center;
     justify-content: center;
   }
   .hero-icon-bubble ion-icon {
-    font-size: 3rem;
-    color: #ffd700;
+    font-size: 2.7rem;
+    color: #f5c542;
   }
 }
 
 /* SEARCHBAR */
 .search-section {
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .custom-searchbar {
-  --background: #171926;
-  --border-radius: 12px;
-  --color: #ffffff;
-  --placeholder-color: rgba(255, 255, 255, 0.5);
-  --icon-color: #ffd700;
+  --background: #f3f4f9;
+  --border-radius: 999px;
+  --color: #0b0f1f;
+  --placeholder-color: #6b7280;
+  --icon-color: #6b7280;
+  --box-shadow: none;
   padding: 0;
-  border: 1px solid rgba(255, 215, 0, 0.2);
-  border-radius: 12px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.custom-searchbar:focus-within {
+  --background: #ffffff;
+  border-color: #daa520;
 }
 
 /* FREQUENT BOARDS */
 .frequent-section {
-  margin-bottom: 28px;
+  margin-bottom: 26px;
 }
 
 .frequent-scroll {
   display: flex;
-  gap: 16px;
+  gap: 14px;
   overflow-x: auto;
-  padding: 8px 0;
+  padding: 6px 0;
   scrollbar-width: none;
 }
 
 .frequent-scroll::-webkit-scrollbar { display: none; }
 
 .freq-card {
-  flex: 0 0 90px;
+  flex: 0 0 88px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -662,34 +667,34 @@ export default {
 }
 
 .freq-logo {
-  width: 58px;
-  height: 58px;
+  width: 56px;
+  height: 56px;
   border-radius: 16px;
   object-fit: cover;
-  border: 2px solid rgba(255, 215, 0, 0.4);
+  border: 1.5px solid rgba(218, 165, 32, 0.35);
+  background: #f7f8fc;
   transition: transform 0.2s, border-color 0.2s;
 }
 
 .freq-card:hover .freq-logo {
   transform: scale(1.05);
-  border-color: #ffd700;
+  border-color: #daa520;
 }
 
 .freq-name {
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.76rem;
+  font-weight: 700;
   text-align: center;
   max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #ffffff;
-  opacity: 0.9;
+  color: #0b0f1f;
 }
 
 /* SECTION HEADERS */
 .section-header {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .section-header.with-action {
@@ -699,58 +704,60 @@ export default {
 }
 
 .section-title {
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   font-weight: 800;
-  color: #ffd700;
+  color: #0b0f1f;
   letter-spacing: -0.3px;
 }
 
 .section-desc {
   font-size: 0.84rem;
-  color: #cbd5e1;
+  color: #6b7280;
   margin-top: 2px;
 }
 
 .section-add-btn {
   font-weight: 800;
   font-size: 0.84rem;
+  --color: #b8860b;
 }
 
 /* BOARD GRID */
 .board-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 16px;
 }
 
 .board-card {
-  background: #171926;
+  background: #ffffff;
   border-radius: 18px;
   padding: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(15, 20, 40, 0.08);
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 4px 16px rgba(15, 20, 40, 0.04);
+  transition: all 0.22s ease;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 
 .board-card:hover {
-  transform: translateY(-4px);
-  border-color: #ffd700;
-  box-shadow: 0 10px 26px rgba(255, 215, 0, 0.18);
+  transform: translateY(-3px);
+  border-color: rgba(218, 165, 32, 0.65);
+  box-shadow: 0 12px 28px rgba(15, 20, 40, 0.09);
 }
 
 .board-header {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .logo-wrapper {
   position: relative;
+  flex-shrink: 0;
 }
 
 .board-logo {
@@ -758,39 +765,40 @@ export default {
   height: 52px;
   border-radius: 14px;
   object-fit: cover;
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(15, 20, 40, 0.08);
+  background: #f7f8fc;
 }
 
 .verified-badge {
   position: absolute;
   bottom: -4px;
   right: -4px;
-  background: #ffd700;
-  color: #000000;
+  background: #0b0f1f;
+  color: #f5c542;
   border-radius: 50%;
+  border: 2px solid #ffffff;
   display: flex;
-  font-size: 1rem;
+  font-size: 0.95rem;
 }
 
 .board-info h3 {
   margin: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #ffffff;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #0b0f1f;
 }
 
 .domain {
   margin: 2px 0 0;
-  font-size: 0.82rem;
-  color: #ffd700;
+  font-size: 0.8rem;
+  color: #6b7280;
   font-family: monospace;
 }
 
 .role-tag {
-  margin: 2px 0 0 0;
-  font-size: 0.8rem;
-  color: #ffd700;
+  margin: 3px 0 0 0;
+  font-size: 0.78rem;
+  color: #b8860b;
   font-weight: 700;
 }
 
@@ -798,35 +806,34 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 10px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 20, 40, 0.05);
 }
 
 .member-tag {
   font-size: 0.72rem;
-  background: rgba(255, 215, 0, 0.12);
-  color: #ffd700;
+  background: #0b0f1f;
+  color: #f5c542;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: 999px;
   font-weight: 700;
-  border: 1px solid rgba(255, 215, 0, 0.25);
 }
 
 .member-tag.public-tag {
-  background: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #f3f4f9;
+  color: #3b4254;
 }
 
 .go-icon {
-  font-size: 1.25rem;
-  color: #ffffff;
-  opacity: 0.5;
-  transition: opacity 0.2s, color 0.2s;
+  font-size: 1.15rem;
+  color: #9ca3af;
+  transition: transform 0.2s, color 0.2s;
 }
 
 .board-card:hover .go-icon {
-  opacity: 1;
-  color: #ffd700;
+  color: #0b0f1f;
+  transform: translateX(3px);
 }
 
 /* EMPTY & LOADING STATES */
@@ -837,25 +844,26 @@ export default {
   justify-content: center;
   padding: 50px 20px;
   text-align: center;
+  color: #6b7280;
 }
 
 .empty-icon {
-  font-size: 3.8rem;
-  color: #ffd700;
-  opacity: 0.5;
-  margin-bottom: 16px;
+  font-size: 3.4rem;
+  color: #daa520;
+  opacity: 0.75;
+  margin-bottom: 14px;
 }
 
 .empty-state h3 {
-  font-size: 1.25rem;
+  font-size: 1.2rem;
   font-weight: 800;
   margin: 0 0 8px;
-  color: #ffffff;
+  color: #0b0f1f;
 }
 
 .empty-state p {
   font-size: 0.9rem;
-  color: #cbd5e1;
+  color: #6b7280;
   max-width: 420px;
   margin: 0 0 20px;
 }
@@ -868,23 +876,24 @@ export default {
 }
 
 .empty-create-btn {
-  --background: #ffd700;
-  --color: #000000;
-  --border-radius: 10px;
+  --background: #0b0f1f;
+  --color: #f5c542;
+  --border-radius: 999px;
   font-weight: 800;
-  box-shadow: 0 4px 14px rgba(255, 215, 0, 0.3);
+  box-shadow: 0 6px 18px rgba(11, 15, 31, 0.18);
 }
 
-/* FLOATING ACTION BUTTON - NEXFI GOLD */
+/* FLOATING ACTION BUTTON */
 .add-board-fab {
   margin-bottom: 60px;
   margin-right: 12px;
 }
 
 .gold-fab {
-  --background: #ffd700;
-  --color: #000000;
-  box-shadow: 0 6px 20px rgba(255, 215, 0, 0.45);
+  --border-radius: 18px;
+  --background: linear-gradient(135deg, #0b0f1f 0%, #1b2442 100%);
+  --color: #f5c542;
+  --box-shadow: 0 10px 26px rgba(11, 15, 31, 0.3);
 }
 
 @media (max-width: 600px) {
@@ -901,7 +910,7 @@ export default {
     font-size: 0.82rem;
   }
   .header-main-title {
-    font-size: 1.2rem;
+    font-size: 1.15rem;
   }
 }
 </style>
